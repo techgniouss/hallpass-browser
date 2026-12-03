@@ -1,20 +1,8 @@
 {
   "name": "hallpass-browser",
   "version": "1.8.0",
-  "description": "Open any website in a browser your AI agent can drive and log in safely: credentials the agent can use but never read, with a hand-off to you for CAPTCHA/MFA. CLI, MCP server, and plugins for Claude Code, Codex, Gemini CLI and Antigravity.",
-  "keywords": [
-    "ai-agent",
-    "browser",
-    "login",
-    "credentials",
-    "mcp",
-    "agent-browser",
-    "claude-code",
-    "codex",
-    "gemini",
-    "antigravity",
-    "security"
-  ],
+  "description": "Open-source authentication layer for AI browser agents. Reusable sessions, encrypted credentials, human approvals and MCP integration — without putting passwords in agent prompts.",
+  "keywords": ["ai-agent","ai-agents","browser","browser-automation","login","authentication","credentials","credential-management","mcp","mcp-server","agent-browser","agent-security","claude-code","codex","gemini","antigravity","human-in-the-loop","developer-tools","security"],
   "license": "MIT",
   "author": {
     "name": "techgniouss"
