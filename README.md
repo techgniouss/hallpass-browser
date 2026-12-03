@@ -2,7 +2,11 @@
 
 # 🛂 Hallpass Browser
 
-**Let your AI agent log in to anything, without ever being able to read your password.**
+**Give AI agents browser access. Keep credentials out of their context.**
+
+The open-source authentication layer for AI browser agents.
+
+Reuse authenticated sessions, optionally automate logins with an encrypted credential vault, and stay involved when human verification or sensitive-action approval is needed.
 
 [![npm](https://img.shields.io/npm/v/hallpass-browser?color=cb3837&logo=npm)](https://www.npmjs.com/package/hallpass-browser)
 [![Weekly npm downloads](https://img.shields.io/npm/dw/hallpass-browser)](https://www.npmjs.com/package/hallpass-browser)
@@ -12,82 +16,117 @@
 [![Node](https://img.shields.io/node/v/hallpass-browser?logo=node.js&logoColor=white)](package.json)
 [![MCP](https://img.shields.io/badge/MCP-server-8A2BE2)](#per-tool-setup)
 
-Works with **Claude Code · Codex · Gemini CLI · Antigravity · Cursor · Windsurf · VS Code/Copilot**, or any agent that has a shell or speaks MCP.
+[Quick start](#quick-start) · [How it works](#how-it-works) · [Integrations](#per-tool-setup) · [Security](SECURITY.md) · [Roadmap](ROADMAP.md)
 
 </div>
 
----
+> **Beta · Not independently security-audited.** Hallpass reduces credential exposure through its supported interfaces. It is not an OS sandbox and cannot isolate secrets from an agent with unrestricted same-user code execution. Start with low-risk, least-privilege accounts. Read the [security model](SECURITY.md) before storing credentials.
 
-## The problem
+## Why Hallpass?
 
-You want an agent to "go to my Play Console and publish the release", "check the Supabase dashboard", "download last month's invoices". Today you have two bad options:
+AI agents can navigate websites, inspect dashboards and help manage releases. Authentication is often the missing piece.
 
-1. **Paste your password into the chat.** It is now in a transcript, a log, and a model's context.
-2. **Do the login yourself and hope the agent reuses it.** It works until the session expires, and then you are the bottleneck again.
+Pasting passwords into prompts exposes secrets to the agent. Manually signing in every time a session expires interrupts automation. Sharing a browser session grants access to the account itself.
 
-Hallpass is the third option: the agent gets a **logged-in browser**, and **never sees the secret** that got it there.
+Hallpass bridges the authentication gap: sign in yourself once and reuse the session, or configure optional automatic sign-in. The agent works with an authenticated browser rather than needing your password in its prompt.
 
-```
- you (own terminal / private form)       agent (any AI tool)
- ─────────────────────────────────       ───────────────────────────────
- hallpass add / request  ──▶ vault       hallpass open https://…
-   (typed by you, hidden)  (AES-GCM,       ├─ unseals in-process, never prints
-                            OS-sealed key) ├─ checks the page origin is approved
-                                           ├─ types via stdin into tagged fields
-      ◀── CAPTCHA / MFA / login ────────   ├─ TOTP generated on the fly
-   you act in the visible window           └─ {"status":"logged_in","session":"hp-…"}
-        hallpass resume ───────────▶ agent drives the logged-in page
+## Quick start
+
+**Requires Node.js 20+.** Browser tooling and Chrome are fetched automatically when needed (approximately 150 MB for Chrome).
+
+```bash
+npm install -g hallpass-browser
+hallpass doctor
+hallpass init --yes
 ```
 
-## What it looks like
+Ask your agent:
+
+> Open my Supabase dashboard and tell me which projects are paused.
+
+If a login is required, Hallpass can open a visible browser window for you. Sign in and tell your agent to resume. Subsequent requests can reuse the session while it remains valid.
+
+**No stored password is required to get started.**
+
+To try the MCP server directly in a compatible local client:
+
+```bash
+npx -y hallpass-browser mcp
+```
+
+See [per-tool setup](#per-tool-setup) for installation and client-specific configuration.
+
+## How it works
+
+```mermaid
+flowchart TD
+    A["AI agent — CLI / MCP"] --> H["Hallpass — authentication and controls"]
+    V["Optional encrypted vault"] --> H
+    U["You — login, MFA, approvals"] <--> H
+    H <--> B["Dedicated browser profile"]
+    B <--> W["Website"]
+    H --> L["Local audit log"]
+```
+
+This diagram describes the supported workflow, not an OS-level isolation boundary.
+
+1. The agent requests a website through Hallpass.
+2. Hallpass reuses a valid saved session or attempts automatic sign-in, if a matching credential has been configured and the login flow is supported.
+3. When manual authentication, CAPTCHA, passkeys or unsupported MFA are required, you complete them in the visible window.
+4. The agent continues using the returned session. Under the default policy, recognized sensitive actions and uploads request human approval through Hallpass.
+
+### What it looks like
 
 ```console
-# output abbreviated
 $ hallpass open https://play.google.com/console
 {"status":"needs_human","reason":"login","name":"play-console", ...}
 
-# you log in (2-step prompt, passkey, CAPTCHA, whatever) in that window, then tell the agent
+# Sign in in the visible window, then tell the agent to resume.
 
 $ hallpass resume play-console
 {"status":"logged_in","session":"hp-play-console","via":"human"}
 
-# from now on the agent drives the logged-in page; later runs are headless and instant
 $ hallpass do hp-play-console snapshot
 ```
 
-No credential was ever given to the agent. The browser profile keeps the session, so next time `hallpass open` is usually silent.
+Example output is abbreviated; use the account name and session identifier actually returned by Hallpass. Valid sessions can be reused without typing credentials again.
 
-## Why Hallpass
+## Features
 
-| | |
+| Feature | What you get |
 |---|---|
-| 🔒 **Sealed vault** | Logins are AES-GCM encrypted with a key sealed by your OS (DPAPI / Keychain / libsecret). The agent can *use* a login; it cannot *read* one. |
-| 🎯 **Origin pinning** | A password is only ever typed into the exact origin you approved. A look-alike page gets nothing. |
-| 🙋 **Human hand-off** | CAPTCHA, push-approval MFA, passkeys and first logins open a **visible window for you**. Hallpass never fights a CAPTCHA and never types for you. |
-| 🔑 **Automatic TOTP** | Authenticator codes are generated on the fly, never shown. |
-| 🛑 **Irreversible-action gate** | Delete / Publish / Pay / Submit-type clicks need a native confirmation from you, not the model. Turn the dialogs down per site (`trusted`) or everywhere (`full`) when you want less friction, from your own terminal only. |
-| 👥 **Several accounts per site** | Two Google logins on Play Console, personal and work GitHub: each is separate, and the agent asks you which one instead of guessing. |
-| 🛤️ **Parallel lanes** | `--lane <id>` runs a second browser on the same login (own session, copied profile), so two tasks, such as publishing two apps, do not collide. |
-| 👀 **Watch mode** | `--visible` shows the browser while the agent works, and still signs in for you. |
-| 🧾 **Tamper-evident audit log** | Hash-chained record of what agents did. No secrets in it. `hallpass log --verify` |
-| 🧹 **Output redaction** | Secrets are scrubbed from what flows back to the model; password fields refuse to be read. |
-| 🔌 **Works everywhere** | A CLI that prints JSON, an MCP server, and native plugins for Claude Code, Codex and Gemini CLI. |
+| **Persistent sessions** | Reuse saved browser profiles while their sessions remain valid; storing a password is optional. |
+| **Encrypted vault** | AES-256-GCM encryption with OS-backed key protection when using a native keystore. |
+| **Origin pinning** | Automatic credential entry is restricted to approved origins. |
+| **Optional TOTP** | Generate authenticator codes for supported login flows without returning the seed to the agent. |
+| **Human hand-off** | Complete manual login, CAPTCHA, passkeys and unsupported MFA yourself. Hallpass does not bypass bot protection. |
+| **Sensitive-action approvals** | Native confirmations for recognized risky controls and, by default, vetted uploads. |
+| **Multiple accounts** | Separate browser profiles; ambiguous account selection requires a choice. |
+| **Parallel lanes** | Separate browser sessions using copies of an account profile, subject to browser and site limits. |
+| **Watch mode** | Work in headless mode or watch the agent in a visible browser. |
+| **Credential policies** | Optional per-use approval, expiry, sign-in limits and lockout protection. |
+| **Password manager references** | Optional references to 1Password, Bitwarden or pass instead of storing the password in the vault. |
+| **Restricted interface** | Allowlisted browser commands, secret redaction and optional read-only MCP mode. |
+| **Tamper-evident audit log** | Hash-chained records of Hallpass activity; not an immutable log. |
+| **CLI and MCP** | Integrate with local AI agents and compatible MCP clients. |
 
-> **Status: beta.** Read [SECURITY.md](SECURITY.md) (threat model, what is and is not protected) before trusting it with anything important. It has not been independently audited.
+## Security and limitations
 
-## Quick start (about two minutes)
+Hallpass is designed to keep passwords and TOTP seeds out of normal agent prompts and supported command output. Its safeguards include origin checks, an encrypted vault, restricted browser commands, redaction and human approvals.
 
-Requirements: **Node 20+**. Nothing else: the browser tooling and Chrome (about 150 MB, once) are fetched automatically.
+- **Not a sandbox:** unrestricted same-user shell or code execution can bypass protections, including by calling browser tooling directly.
+- **Sessions are sensitive:** an authenticated session grants account access; browser profiles contain session cookies.
+- **Approvals are heuristic:** the action gate detects common risky controls, not every dangerous operation. Reduced-approval access levels weaken this protection.
+- **Platform maturity:** Windows is the most extensively tested platform. macOS and Linux native keystores and dialogs need further validation; CI uses the file keystore on those platforms.
+- **Beta:** no independent security audit; avoid banking, root cloud accounts, registrars and other high-value credentials.
 
-```bash
-npm i -g hallpass-browser      # gives you the `hallpass` command
-hallpass doctor                # checks Node, the browser tooling, keystore
-hallpass init --yes            # detects your AI tools and installs the instructions
-```
+See [SECURITY.md](SECURITY.md) for the complete threat model, [safety controls](#safety-controls) and [known limits](#known-limits) before enabling unattended sign-in.
 
-Then ask your agent: *"Open my Supabase dashboard and tell me which projects are paused."* It will run `hallpass open`, hand you a window if a login is needed, and carry on.
+## AI agent integrations
 
-Just want to try the MCP server without installing? `npx -y hallpass-browser mcp`.
+Hallpass provides a JSON CLI and local MCP server, with plugin or configuration support for Claude Code, Codex, Gemini CLI, Google Antigravity, Cursor, Windsurf and VS Code / GitHub Copilot. Verification varies by client; the table below distinguishes tested integrations from documented configurations.
+
+Browser-only chat clients such as ChatGPT and claude.ai are not currently supported.
 
 <details>
 <summary><b>Install details, plugin installs, and troubleshooting</b></summary>
@@ -123,8 +162,8 @@ hallpass open https://play.google.com/console      # the agent runs this; deep l
 | Situation | What happens |
 |---|---|
 | You logged in before (or the page needs no login) | opens headless on that site's saved profile; no credentials involved |
-| Login wall, no stored credential | a visible Chrome window opens; **you** log in (MFA, CAPTCHA, passkey, anything); tell the agent; it runs `hallpass resume`. Hallpass never types for you. The profile keeps the session. |
-| A stored credential matches the site | logs in headless, typing the password without ever showing it (TOTP included) |
+| Login wall, no stored credential | a visible Chrome window opens in auto mode; **you** complete the login and supported human verification; tell the agent; it runs `hallpass resume`. Hallpass never types for you. The profile keeps the session. |
+| A stored credential matches the site | attempts automatic login on approved origins; supports TOTP when configured |
 
 ### Quick reads of public pages (optional)
 
@@ -157,7 +196,7 @@ Play Console with two Google logins, GitHub personal and work, two Supabase orga
 |---|---|
 | See what exists for a site | `hallpass accounts https://play.google.com/console` (MCP: `hallpass_accounts`). Lists stored credentials (name, masked user, nickname, locked or expired?) and saved browser logins (label, last used). Never a secret. `hallpass accounts` alone lists every site. |
 | Use a specific one | `hallpass open <url> --as <name>` (MCP: `as`). `<name>` is a stored credential's name, or the label of a saved browser login. |
-| Add a second account **without storing a password** | `hallpass open <url> --as work --new`: starts a new, empty saved login; you sign in once in the window, and `--as work` is instant afterwards. `--new` is required so a mistyped name is an error, not a surprise new account. Accounts are separate browser profiles, so they never leak into each other. |
+| Add a second account **without storing a password** | `hallpass open <url> --as work --new`: starts a new, empty saved login; you sign in once in the window, and `--as work` can reuse the valid session afterwards. `--new` is required so a mistyped name is an error, not a surprise new account. Accounts are separate browser profiles, to keep their saved sessions separate. |
 | Add a second **hands-free** account | `hallpass add play-alt --url <login-url> --label "Alt developer account"`, or let the agent run `hallpass request <login-url> --name play-alt` (without `--name`, a free name such as `play-google-com-2` is chosen and you can type a nickname in the form). |
 | The login you already had | nothing to migrate: it keeps working, and it is `--as default`. While it is the only login for a site, `open` uses it exactly as before. Once the site has a second account, Hallpass lists it as an "earlier saved login with no name yet" and the agent asks you whose it is. Name it once with `hallpass name-login <url> <name>` (MCP: `hallpass_name_login`); your saved session moves with it, no sign-in needed. |
 
@@ -165,13 +204,13 @@ If a site has more than one login and the agent does not say which, `open` stops
 
 ### Parallel work on one account (lanes)
 
-One login is one browser. To run two tasks on the same account at once (for example publishing two apps), give each its own lane: `hallpass open <url> --lane app2` (MCP: `lane`). A lane is a separate browser with its own copy of the login, so it starts signed in and the two do not fight over one Chrome profile. The credential, its approvals and its limits are shared; a password rejected in any lane locks the login for all. Use the returned `session` for every later command, and finish with `hallpass logout <lane_key>`: closing a lane deletes its copy and leaves the login alone. If the login's own browser is still open on Windows, Chrome may hold its cookie file and the lane starts signed out (the result says `lane_seeded: false`); a stored credential signs in by itself, otherwise close the main browser first (`hallpass logout <name>`) and open the lane again. Two lanes acting on the same app at the same time still conflict; different apps are fine.
+One login is one browser. To run two tasks on the same account at once (for example publishing two apps), give each its own lane: `hallpass open <url> --lane app2` (MCP: `lane`). A lane is a separate browser with its own copy of the login, so it can reuse a valid copied session without sharing one live Chrome profile. The credential, its approvals and its limits are shared; a password rejected in any lane locks the login for all. Use the returned `session` for every later command, and finish with `hallpass logout <lane_key>`: closing a lane deletes its copy and leaves the login alone. If the login's own browser is still open on Windows, Chrome may hold its cookie file and the lane starts signed out (the result says `lane_seeded: false`); a stored credential signs in by itself, otherwise close the main browser first (`hallpass logout <name>`) and open the lane again. Two lanes acting on the same app at the same time still conflict; different apps are fine.
 
 **Upgrading from an earlier release:** stored credentials, saved sessions and the audit log are read as they are; there is no conversion step. After upgrading, run `hallpass doctor`: it tells you if the instruction files an earlier `hallpass install` wrote (Codex, Gemini, the Claude skill) need `hallpass install --for <tool>` again, so your agent knows how to ask which account. Plugin installs update on their own.
 
 ### How much it asks you (access levels)
 
-By default Hallpass asks you before anything risky: a native dialog for Delete / Publish / Pay / Submit-type clicks, for file uploads, and for stored logins you marked "ask each time". That is the right default. The click dialog also offers **Allow for 1 hour** (one site, one session, in memory only), and a dialog that times out is reported to the agent as "not seen", not as a refusal. When you are doing a lot of trusted work, you can turn the dialogs down, **from your own terminal only** (an agent cannot):
+By default Hallpass requests approval for recognized risky actions: a native dialog for Delete / Publish / Pay / Submit-type clicks, for file uploads, and for stored logins you marked "ask each time". That is the right default. The click dialog also offers **Allow for 1 hour** (one site, one session, in memory only), and a dialog that times out is reported to the agent as "not seen", not as a refusal. When you are doing a lot of trusted work, you can turn the dialogs down, **from your own terminal only** (an agent cannot):
 
 | Level | What changes | Command |
 |---|---|---|
@@ -181,13 +220,13 @@ By default Hallpass asks you before anything risky: a native dialog for Delete /
 
 Add `--include-credentials` to also skip the approval dialog of stored logins that ask each time (they keep asking otherwise: you chose that for that specific login). Under `trusted` this only applies to a login whose every approved origin (its login page and any SSO hop) is on your list; the page an agent asks to open does not count, because a trusted site can redirect anywhere. `hallpass access` shows what is on and when it ends; `hallpass doctor` flags it; results to the agent carry `"access": "trusted"` so nothing is hidden; every skipped dialog is recorded in `hallpass log`.
 
-**Never switched off by any level:** secrets stay unreadable and redacted; a login is typed only on its pinned origin; `eval`, cookies, network and `file://` stay blocked; uploads still refuse private keys, config folders and unknown file types; adding, removing and exporting logins still needs you at a terminal; a rejected password still locks that login; expiry and use limits still apply; CAPTCHAs still come to you; `HALLPASS_READONLY=1` and `HALLPASS_UPLOAD=off` still restrict the agent.
+**Never switched off by any level:** supported interfaces continue to block direct secret readback and apply redaction; a login is typed only on its pinned origin; `eval`, cookies, network and `file://` stay blocked; uploads still refuse private keys, config folders and unknown file types; adding, removing and exporting logins still needs you at a terminal; a rejected password still locks that login; expiry and use limits still apply; CAPTCHAs still come to you; `HALLPASS_READONLY=1` and `HALLPASS_UPLOAD=off` still restrict the agent.
 
-The setting is signed with a key derived from your vault key, so editing the file by hand does nothing, and an expired or damaged one means "ask". Note what it does and does not give you: it removes the pop-ups, which are your main defence against a web page tricking the agent into clicking "Delete account". `trusted` limits that to sites you named; prefer it, and prefer a time limit. See [SECURITY.md](SECURITY.md).
+The setting is signed with a key derived from your vault key, so editing the file by hand does nothing, and an expired or damaged one means "ask". Note what it does and does not give you: it removes the pop-ups, which are an important defence against a web page tricking the agent into clicking "Delete account". `trusted` limits that to sites you named; prefer it, and prefer a time limit. See [SECURITY.md](SECURITY.md).
 
 ### Add a credential (optional, for hands-free logins)
 
-- **Let the agent ask, you type:** the agent runs `hallpass request <login-url>` (MCP: `hallpass_request_credential`). A one-time form opens in *your* browser; you type the login; the agent never sees it.
+- **Let the agent ask, you type:** the agent runs `hallpass request <login-url>` (MCP: `hallpass_request_credential`). A one-time form opens in *your* browser; you type the login; the secret is not returned through the supported credential-request interface.
 - **Or in your own terminal:** `hallpass add supabase --url https://supabase.com/dashboard/sign-in --origin "https://*.supabase.com" --success-url "https://supabase.com/dashboard/**"`
 - **From a password manager:** `--password-ref op://Vault/Item/password` (also `bw:<id>`, `pass:<path>`): Hallpass stores a pointer and fetches the secret at login.
 
@@ -202,12 +241,14 @@ Hallpass tells you when a newer version is published, and lets you decide.
 
 ## How it compares
 
-| Approach | Agent sees the password? | Survives session expiry? | Handles CAPTCHA / MFA? | Stops "delete account" clicks? |
+| Approach | Password exposure | When a session expires | Human verification | Sensitive-action approvals |
 |---|---|---|---|---|
-| Paste the password into the prompt | **Yes** | yes | no | no |
-| Export cookies / reuse your own browser profile | No, but it holds a full session | until it expires | no | no |
-| Headless script with env-var credentials | Yes (in the process the agent controls) | yes | no | no |
-| **Hallpass** | **No** | yes (vault) or by profile | **Hands off to you** | **Yes, native confirmation** |
+| Password in a prompt | Exposed in agent context | Can attempt another login | Depends on tooling | Depends on tooling |
+| Reuse a browser profile or exported cookies | Password not required; session remains sensitive | Sign in again | Manual | Depends on tooling |
+| Script using environment credentials | Available to the process holding them | Script can attempt another login | Depends on implementation | Depends on implementation |
+| **Hallpass** | No password in prompts or normal supported output | Reauthenticate manually or attempt supported vault-based login | Human hand-off | Native confirmation for recognized risky controls by default |
+
+Hallpass's restrictions apply to its supported interfaces, not arbitrary shell commands. See [SECURITY.md](SECURITY.md).
 
 ## Safety controls
 
@@ -216,12 +257,12 @@ Hallpass tells you when a newer version is published, and lets you decide.
 | Per-use approval | Native dialog (Allow once / 1 hour / Deny), no button has keyboard focus so a stray key answers nothing; no desktop = not approved | `add --require-approval` (or tick it in the request form) |
 | Credential limits | Expiry and sign-in count | `--expires 30d`, `--max-uses 5` |
 | Lockout protection | After a rejected password, automatic login stops until a person fixes it | always on; `hallpass unlock <name>` / `add --force` |
-| Action gate | Delete / Publish / Pay / Submit-type clicks need a native confirmation | default for the MCP `browser` tool and `hallpass do`; loosen it deliberately with [access levels](#how-much-it-asks-you-access-levels) |
+| Action gate | Recognized Delete / Publish / Pay / Submit-type clicks request native confirmation under the default policy | default for the MCP `browser` tool and `hallpass do`; loosen it deliberately with [access levels](#how-much-it-asks-you-access-levels) |
 | Upload approval | Each file upload is vetted (types, no keys or config folders) and confirmed | default; `HALLPASS_UPLOAD=off` disables uploads |
 | Read-only server | Observation only | `HALLPASS_READONLY=1` in the MCP client config |
 | Several accounts | Never guesses which login to use; saved logins are separate browser profiles | automatic; see [Several accounts](#several-accounts-on-one-site) |
 | Parallel lanes | A lane has its own session and a throwaway copy of the login's profile; the credential, approvals and use limits are shared, and a rejected password in any lane locks the login | `--lane <id>`; see [Parallel work](#parallel-work-on-one-account-lanes) |
-| Audit log | Hash-chained record of what agents did, including every dialog an access level skipped; no secrets | `hallpass log`, `hallpass log --verify` |
+| Audit log | Hash-chained record of activity through Hallpass, including dialogs skipped under access levels; not immutable | `hallpass log`, `hallpass log --verify` |
 | Password readback guard | Typed secrets are cleared after typing; the MCP tool refuses to read password fields | always on |
 | Backup / move machines | Passphrase-encrypted export/import | `hallpass export file` / `import file` (terminal only) |
 
@@ -229,7 +270,7 @@ Hallpass tells you when a newer version is published, and lets you decide.
 |---|---|
 | `open`, `resume`, `login`, `status`, `logout`, `sessions`, `prune`, `log`, `accounts`, read `access` | `add --force` (replace), `remove`, `unlock`, `export`, `import`, `doctor --repin` |
 | `request` a new login (a person types it into a form), `add` a brand-new one via stdin | register a password-manager reference, approve a sign-in, confirm a risky click |
-| use a stored login (typed for it; never shown), name an unnamed saved login the user told it to | read a password back, **loosen the access level** (`access trusted` / `full`) |
+| use a stored login through the supported interface, name an unnamed saved login the user told it to | export stored credentials via a passphrase-encrypted backup, **loosen the access level** (`access trusted` / `full`) |
 | turn dialogs back on (`hallpass access ask`) | |
 
 Housekeeping: `hallpass sessions`, `hallpass prune --older-than 30d`, `hallpass init`, `hallpass doctor`. Containers/CI without an OS keyring can opt in to `HALLPASS_KEYSTORE=file` (weaker: protects only against other OS users). Cloud browsers work through agent-browser's own `AGENT_BROWSER_PROVIDER` setting; credentials are still resolved locally.
@@ -252,21 +293,21 @@ Housekeeping: `hallpass sessions`, `hallpass prune --older-than 30d`, `hallpass 
 
 ## FAQ
 
-**Can the agent just read the password out of the page?** No. Typed values are cleared after entry, and the MCP tool refuses to read password fields. A shell agent can still call `agent-browser` directly, which is why the vault, not the browser, is the trust boundary. See [SECURITY.md](SECURITY.md).
+**Can the agent read the password out of the page?** Hallpass clears typed values after entry and its MCP interface refuses password-field readback. An unrestricted shell agent can bypass these controls by calling browser tooling directly or executing code as the same OS user. Hallpass is not a security boundary against that agent. See [SECURITY.md](SECURITY.md).
 
 **Does it solve CAPTCHAs?** No, on purpose. It hands them to you in a visible window.
 
-**Does it send my data anywhere?** No. The vault, profiles and audit log live on your machine. Cloud browsers are opt-in. The one network request Hallpass makes by itself is the update check: at most once a day, a plain GET of `https://registry.npmjs.org/hallpass-browser/latest` (the public latest-version number). It sends no identifier, no version, no account or machine information; npm sees what any download sees, your IP address. Turn it off with `HALLPASS_NO_UPDATE_CHECK=1`.
+**Does it send my data anywhere?** The vault, local profiles and audit log live on your machine by default. Websites receive normal browser requests, and page content may be returned to your AI client. Browser installation, optional cloud browsers and password-manager integrations may involve external services. Hallpass also performs an anonymous update check: at most once a day, a plain GET of `https://registry.npmjs.org/hallpass-browser/latest` (the public latest-version number). It sends no identifier, no version, no account or machine information; npm sees what any download sees, your IP address. Turn it off with `HALLPASS_NO_UPDATE_CHECK=1`.
 
 **Do I have to store credentials?** No. The default is that *you* log in once in a visible window and the profile keeps the session.
 
-**Can I stop it asking for confirmation every time?** Yes, deliberately: `hallpass access trusted <site>` turns the click and upload dialogs off on the sites you name, `hallpass access full` everywhere (for 4 hours unless you say otherwise). Only you can do it, from a terminal. The integrity checks (secrets unreadable, origin pinning, blocked commands, upload vetting) never switch off. See [How much it asks you](#how-much-it-asks-you-access-levels).
+**Can I stop it asking for confirmation every time?** Yes, deliberately: `hallpass access trusted <site>` turns the click and upload dialogs off on the sites you name, `hallpass access full` everywhere (for 4 hours unless you say otherwise). Only you can do it, from a terminal. The access level itself does not disable origin pinning, supported-interface redaction, blocked commands or upload vetting. See [How much it asks you](#how-much-it-asks-you-access-levels).
 
 **I have two accounts on one site. Which one does the agent use?** It asks you which one, then uses `hallpass open <url> --as <name>`. See [Several accounts](#several-accounts-on-one-site).
 
 **Can two tasks use the same account at the same time?** Yes: give each its own lane, `hallpass open <url> --as <name> --lane <id>`. See [Parallel work](#parallel-work-on-one-account-lanes).
 
-**Which sites work?** Any site Chrome can open. Sign-in detection is heuristic (it ships a 28-page corpus in 7 languages), so when it guesses wrong it asks you instead of failing.
+**Which sites work?** Hallpass uses Chrome, but automatic login is not universal. Sign-in detection is heuristic (a 28-page structural test corpus in seven languages), and unsupported or misdetected flows may require manual sign-in. See [known limits](#known-limits).
 
 ## Development and tests
 
@@ -288,7 +329,7 @@ Everything runs against local mock sites. The detection corpus is structural re-
 - **agent-browser compatibility:** tested against 0.41.x (0.27.x also needs a Chrome older than about 155: its headed window loses the page on newer Chrome). Other releases may change output formats; `hallpass doctor` tells you which version you have.
 - Logins inside **iframes or shadow DOM** are not auto-filled (the page still reads as a login wall, so a person is asked). Sites needing extra fields (e.g. AWS IAM account ID) need a site recipe (not built, see [ROADMAP](ROADMAP.md)).
 - **Passkeys/WebAuthn** can be used by *you* in the hand-off window, but Hallpass cannot store or replay them. Reading **email/SMS codes** and a **separate-user broker** are not built.
-- **Access levels remove the pop-ups, which are the main defence against a web page that tries to make the agent click "Delete"**. Use `trusted` with named sites and a time limit rather than `full --forever`. Like the rest of the gate they stop a prompt-injected agent, not a hostile process running as you: a shell agent can still call `agent-browser` directly.
+- **Access levels remove the pop-ups, which are the main defence against a web page that tries to make the agent click "Delete"**. Use `trusted` with named sites and a time limit rather than `full --forever`. The gate reduces prompt-injection risk for recognized actions but does not stop a hostile process running as you: a shell agent can still call `agent-browser` directly.
 - The **action gate** is a heuristic on labels: it catches common dangerous buttons, not every one, and a shell agent can bypass it by calling `agent-browser` directly.
 - `www.example.com` and `example.com` keep separate saved logins (they always have), and a local dev server on any port shares one saved login per hostname; use labels to tell accounts apart.
 - A **lane** starts as a copy of the login's browser files. On Windows, Chrome holds its cookie file while the main browser is open, so the copy can fail and the lane starts signed out (the result says `lane_seeded: false`); close the main browser first. Two lanes acting on the same app at once still conflict, and a site that limits concurrent sessions per account may sign one out.
@@ -296,9 +337,9 @@ Everything runs against local mock sites. The detection corpus is structural re-
 
 ## Contributing
 
-Issues and pull requests are welcome, especially: **macOS and Linux testing**, **site recipes**, and **more sign-in detection fixtures**. Start with [CONTRIBUTING.md](CONTRIBUTING.md) and the [ROADMAP](ROADMAP.md); look for issues labelled `good first issue`. Please report vulnerabilities privately as described in [SECURITY.md](SECURITY.md).
+Issues and pull requests are welcome, especially: **security review and hardening**, **macOS and Linux testing**, **site recipes**, and **more sign-in detection fixtures**. Start with [CONTRIBUTING.md](CONTRIBUTING.md) and the [ROADMAP](ROADMAP.md); look for issues labelled `good first issue`. Please report vulnerabilities privately as described in [SECURITY.md](SECURITY.md).
 
-If Hallpass saves you from pasting a password into a chat, a ⭐ helps other people find it.
+If Hallpass helps your agent work without passwords in its prompts, consider starring the repository. Feedback and reproducible issues help improve the project.
 
 [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md) · [CHANGELOG.md](CHANGELOG.md) · MIT licensed ([LICENSE](LICENSE)).
 
