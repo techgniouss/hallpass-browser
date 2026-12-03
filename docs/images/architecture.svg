@@ -1,0 +1,60 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="720" height="844" viewBox="0 0 720 844" role="img" aria-labelledby="title desc">
+<title id="title">Hallpass Browser architecture</title>
+<desc id="desc">AI agents use Hallpass over CLI or MCP. Hallpass coordinates optional encrypted credentials, human verification and approvals, browser profiles, and local audit logging. Browser profiles interact with websites. This is a workflow, not an operating system isolation boundary.</desc>
+<defs>
+  <marker id="arrow" markerWidth="8" markerHeight="8" refX="6" refY="4" orient="auto-start-reverse"><path d="M0 0 L8 4 L0 8 Z" fill="#8CA7BF"/></marker>
+  <marker id="mintArrow" markerWidth="8" markerHeight="8" refX="6" refY="4" orient="auto-start-reverse"><path d="M0 0 L8 4 L0 8 Z" fill="#5EEAD4"/></marker>
+</defs>
+<rect x="1" y="1" width="718" height="842" rx="22" fill="#0D1727" stroke="#34465C" stroke-width="2"/>
+<g font-family="system-ui, -apple-system, Segoe UI, Arial, sans-serif" text-anchor="middle">
+  <text x="360" y="42" fill="#F4F8FC" font-size="28" font-weight="700">Hallpass Browser</text>
+  <text x="360" y="70" fill="#ADC3D7" font-size="19">Authentication &amp; browser access architecture</text>
+  <rect x="36" y="91" width="648" height="94" rx="12" fill="#18283D" stroke="#48617B"/>
+  <text x="360" y="120" fill="#F4F8FC" font-weight="700" font-size="21">AI AGENTS</text>
+  <g font-size="17" fill="#D7E7F6">
+    <rect x="52" y="135" width="146" height="34" rx="6" fill="#283D56"/><text x="125" y="157">Claude Code</text>
+    <rect x="208" y="135" width="146" height="34" rx="6" fill="#283D56"/><text x="281" y="157">Codex</text>
+    <rect x="364" y="135" width="146" height="34" rx="6" fill="#283D56"/><text x="437" y="157">Gemini CLI</text>
+    <rect x="520" y="135" width="148" height="34" rx="6" fill="#283D56"/><text x="594" y="157">Other clients</text>
+  </g>
+  <path d="M360 190 V234" stroke="#8CA7BF" stroke-width="2.5" marker-start="url(#arrow)" marker-end="url(#arrow)"/>
+  <text x="377" y="217" text-anchor="start" fill="#ADC3D7" font-size="17">CLI / MCP</text>
+  <rect x="36" y="244" width="648" height="162" rx="14" fill="#102F38" stroke="#5EEAD4" stroke-width="2"/>
+  <text x="360" y="278" fill="#99F6E4" font-weight="700" font-size="25">HALLPASS</text>
+  <text x="360" y="302" fill="#CBEEE9" font-size="17">Authentication &amp; supported-interface controls</text>
+  <g font-size="19" fill="#E3F9F5">
+    <rect x="52" y="316" width="302" height="34" rx="6" fill="#1B4B50"/><text x="203" y="339">Session manager</text>
+    <rect x="366" y="316" width="302" height="34" rx="6" fill="#1B4B50"/><text x="517" y="339">Origin checks</text>
+    <rect x="52" y="358" width="302" height="34" rx="6" fill="#1B4B50"/><text x="203" y="381">Output redaction</text>
+    <rect x="366" y="358" width="302" height="34" rx="6" fill="#1B4B50"/><text x="517" y="381">Action approval gate</text>
+  </g>
+  <path d="M133 449 V415" stroke="#8CA7BF" stroke-width="2.5" marker-end="url(#arrow)"/>
+  <path d="M360 415 V449" stroke="#8CA7BF" stroke-width="2.5" marker-start="url(#arrow)" marker-end="url(#arrow)"/>
+  <path d="M587 415 V449" stroke="#8CA7BF" stroke-width="2.5" marker-end="url(#arrow)"/>
+  <rect x="36" y="459" width="194" height="118" rx="11" fill="#18283D" stroke="#48617B"/>
+  <text x="133" y="486" fill="#F4F8FC" font-size="19" font-weight="700">Optional vault</text>
+  <text x="133" y="512" fill="#ADC3D7" font-size="17">AES-256-GCM</text>
+  <text x="133" y="535" fill="#ADC3D7" font-size="17">Native keystore*</text>
+  <text x="133" y="557" fill="#ADC3D7" font-size="15">Stored credentials</text>
+  <rect x="242" y="459" width="236" height="118" rx="11" fill="#352A1C" stroke="#D6A557"/>
+  <text x="360" y="486" fill="#FDE4B4" font-size="19" font-weight="700">Human control</text>
+  <text x="360" y="512" fill="#F1D4A6" font-size="17">Login / MFA / CAPTCHA</text>
+  <text x="360" y="535" fill="#F1D4A6" font-size="17">Passkeys &amp; approvals</text>
+  <text x="360" y="557" fill="#F1D4A6" font-size="15">When required</text>
+  <rect x="490" y="459" width="194" height="118" rx="11" fill="#18283D" stroke="#48617B"/>
+  <text x="587" y="486" fill="#F4F8FC" font-size="19" font-weight="700">Local audit log</text>
+  <text x="587" y="512" fill="#ADC3D7" font-size="17">Hash-chained</text>
+  <text x="587" y="535" fill="#ADC3D7" font-size="17">Activity records</text>
+  <text x="587" y="557" fill="#ADC3D7" font-size="15">Not immutable</text>
+  <path d="M684 325 H701 V617 H650" fill="none" stroke="#5EEAD4" stroke-width="2.5" marker-start="url(#mintArrow)" marker-end="url(#mintArrow)"/>
+  <rect x="76" y="596" width="568" height="82" rx="12" fill="#18283D" stroke="#5EEAD4"/>
+  <text x="360" y="625" font-size="22" font-weight="700" fill="#F4F8FC">Authenticated browser</text>
+  <text x="360" y="651" font-size="18" fill="#ADC3D7">Saved profiles · headless / visible · parallel lanes</text>
+  <path d="M360 685 V714" stroke="#8CA7BF" stroke-width="2.5" marker-start="url(#arrow)" marker-end="url(#arrow)"/>
+  <rect x="76" y="724" width="568" height="58" rx="10" fill="#18283D" stroke="#48617B"/>
+  <text x="360" y="749" font-size="20" font-weight="700" fill="#F4F8FC">Websites &amp; dashboards</text>
+  <text x="360" y="770" font-size="16" fill="#ADC3D7">GitHub · Supabase · Play Console · other sites</text>
+  <text x="360" y="807" font-size="15" fill="#ADC3D7">*When using a supported native keystore.</text>
+  <text x="360" y="828" font-size="15" fill="#ADC3D7">Workflow only — not an OS-level isolation boundary.</text>
+</g>
+</svg>
