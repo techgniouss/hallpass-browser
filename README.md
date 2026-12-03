@@ -5,6 +5,8 @@
 **Let your AI agent log in to anything, without ever being able to read your password.**
 
 [![npm](https://img.shields.io/npm/v/hallpass-browser?color=cb3837&logo=npm)](https://www.npmjs.com/package/hallpass-browser)
+[![Weekly npm downloads](https://img.shields.io/npm/dw/hallpass-browser)](https://www.npmjs.com/package/hallpass-browser)
+[![Monthly npm downloads](https://img.shields.io/npm/dm/hallpass-browser)](https://www.npmjs.com/package/hallpass-browser)
 [![CI](https://github.com/techgniouss/hallpass-browser/actions/workflows/ci.yml/badge.svg)](https://github.com/techgniouss/hallpass-browser/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 [![Node](https://img.shields.io/node/v/hallpass-browser?logo=node.js&logoColor=white)](package.json)
