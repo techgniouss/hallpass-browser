@@ -59,6 +59,6 @@
     "url": "https://github.com/techgniouss/hallpass-browser/issues"
   },
   "dependencies": {
-    "agent-browser": "~0.41.1"
+    "agent-browser": "~0.45.0"
   }
 }
