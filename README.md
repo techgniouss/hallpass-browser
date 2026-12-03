@@ -58,15 +58,9 @@ See [per-tool setup](#per-tool-setup) for installation and client-specific confi
 
 ## How it works
 
-```mermaid
-flowchart TD
-    A["AI agent — CLI / MCP"] --> H["Hallpass — authentication and controls"]
-    V["Optional encrypted vault"] --> H
-    U["You — login, MFA, approvals"] <--> H
-    H <--> B["Dedicated browser profile"]
-    B <--> W["Website"]
-    H --> L["Local audit log"]
-```
+<p align="center">
+  <img src="docs/images/architecture.svg" alt="Hallpass Browser architecture: AI agents connect through CLI or MCP to Hallpass, which coordinates the optional encrypted vault, human approvals, audit logging and authenticated browser profiles." width="720" />
+</p>
 
 This diagram describes the supported workflow, not an OS-level isolation boundary.
 
