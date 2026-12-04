@@ -9,8 +9,8 @@ The open-source authentication layer for AI browser agents.
 Reuse authenticated sessions, optionally automate logins with an encrypted credential vault, and stay involved when human verification or sensitive-action approval is needed.
 
 [![npm](https://img.shields.io/npm/v/hallpass-browser?color=cb3837&logo=npm)](https://www.npmjs.com/package/hallpass-browser)
-[![Weekly npm downloads](https://img.shields.io/npm/dw/hallpass-browser)](https://www.npmjs.com/package/hallpass-browser)
-[![Monthly npm downloads](https://img.shields.io/npm/dm/hallpass-browser)](https://www.npmjs.com/package/hallpass-browser)
+[![Weekly npm downloads](docs/badges/weekly.svg)](https://www.npmjs.com/package/hallpass-browser)
+[![Monthly npm downloads](docs/badges/monthly.svg)](https://www.npmjs.com/package/hallpass-browser)
 [![CI](https://github.com/techgniouss/hallpass-browser/actions/workflows/ci.yml/badge.svg)](https://github.com/techgniouss/hallpass-browser/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 [![Node](https://img.shields.io/node/v/hallpass-browser?logo=node.js&logoColor=white)](package.json)
