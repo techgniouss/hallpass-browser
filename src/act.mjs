@@ -37,10 +37,15 @@ function payloadStart(command) {
 }
 const payloadArgs = (command) => { const at = payloadStart(command); const idx = new Set(); command.forEach((a, n) => { if (n >= at && !(command[0] === 'find' && a.startsWith('--') && LONG_FLAGS.has(a.split('=')[0]))) idx.add(n); }); return idx; };
 
+// `get cdp-url` returns the live DevTools websocket: whoever holds it drives Chrome directly, past the click gate, read-only mode, the password-read
+// guard and upload vetting. Only the read subcommands are available to an agent.
+const GET_SUBCOMMANDS = new Set(['text', 'html', 'value', 'attr', 'title', 'url', 'count', 'box', 'styles']);
+
 export function guardBrowser({ session, command }) {
   if (!SESSION_RE.test(session || '')) return 'session must be a hallpass session (hp-...) returned by hallpass_open';
   if (!Array.isArray(command) || !command.length || command.length > 24 || command.some((a) => typeof a !== 'string' || a.length > 4000)) return 'command must be a non-empty array of strings';
   if (!ALLOWED.has(command[0])) return `"${command[0]}" is not available through this tool (allowed: ${[...ALLOWED].join(' ')})`;
+  if (command[0] === 'get' && command[1] !== undefined && !GET_SUBCOMMANDS.has(command[1])) return `"get ${command[1].slice(0, 40)}" is not available through this tool (allowed: ${[...GET_SUBCOMMANDS].join(' ')})`;
   if (command[0] === 'activate' && (command.length < 2 || command.length > 3 || (command[2] !== undefined && !ACTIVATE_KEYS.has(command[2])))) return 'usage: activate <@ref|selector> [Enter|Space]';
   const text = payloadArgs(command);
   for (let n = 1; n < command.length; n++) {
@@ -152,12 +157,13 @@ function authorizeUpload(b, session, command, approver) {
 
 // Text to type that starts with "-" must not go through the CLI's own flag parser ("--json" or "--headed" would be eaten as
 // options). JSON over stdin (agent-browser `batch`) carries it literally.
+const stripLifecycle = (r) => { if (!r || typeof r !== 'object' || Array.isArray(r) || !('lifecycle' in r)) return r; const { lifecycle, ...rest } = r; return rest; };
 function execCommand(b, command) {
   const at = payloadStart(command);
   if (command.slice(at).some((a) => a.startsWith('-')) && ['fill', 'type', 'keyboard', 'select', 'find'].includes(command[0])) {
     const r = b.batch([command]);
     const one = r.results[0];
-    return { ok: r.ok, stdout: one?.success ? JSON.stringify(one.result ?? 'ok') : '', stderr: one?.success ? '' : String(one?.error || r.error || 'command failed') };
+    return { ok: r.ok, stdout: one?.success ? JSON.stringify(stripLifecycle(one.result) ?? 'ok') : '', stderr: one?.success ? '' : String(one?.error || r.error || 'command failed') };
   }
   return b.text(command);
 }

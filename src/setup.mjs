@@ -11,7 +11,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { home, stateDir } from './paths.mjs';
-import { findBinary, TESTED_AGENT_BROWSER, runtimeDir, versionOf, olderThanTested, ownBinary, pinnedByHuman } from './ab.mjs';
+import { findBinary, TESTED_AGENT_BROWSER, MIN_AGENT_BROWSER, runtimeDir, versionOf, olderThanTested, ownBinary, pinnedByHuman } from './ab.mjs';
 
 const BIN = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'bin', 'hallpass.mjs');
 const win = process.platform === 'win32';
@@ -31,7 +31,9 @@ export function inspect() {
     const r = spawnSync(bin, ['doctor', '--quick', '--offline', '--json'], { encoding: 'utf8', timeout: 60_000, windowsHide: true });
     try { browser = JSON.parse(r.stdout).checks.find((c) => c.id === 'chrome.installed')?.status === 'pass'; } catch { /* older/newer CLI: unknown */ }
   }
-  return { agentBrowser: bin, version, outdated: olderThanTested(version) && !pinnedByHuman(), browser }; // a version a person pinned on purpose is left alone (doctor warns)
+  const mine = !pinnedByHuman();
+  // outdated: older than the tested line (worth upgrading, still works). unsupported: older than hallpass can drive (refused).
+  return { agentBrowser: bin, version, outdated: olderThanTested(version) && mine, unsupported: olderThanTested(version, MIN_AGENT_BROWSER) && mine, runs: !bin || !!version, browser }; // a version a person pinned on purpose is left alone (doctor warns)
 }
 
 // A positive answer is remembered for 12 hours (per pinned binary), so ordinary opens do not pay for a `doctor` run each time.
@@ -42,7 +44,7 @@ const markedOk = () => { try { const m = JSON.parse(fs.readFileSync(okFile(), 'u
 export const ready = () => {
   if (markedOk()) return true;
   const s = inspect();
-  const ok = !!s.agentBrowser && s.browser !== false && !s.outdated;
+  const ok = !!s.agentBrowser && s.runs && s.browser !== false && !s.unsupported; // an older-but-supported agent-browser keeps working; `hallpass setup` upgrades it
   if (ok) markOk(s.agentBrowser);
   return ok;
 };
@@ -62,16 +64,21 @@ export function setup({ log } = {}) {
   try { bin = findBinary(); } catch { /* install below */ }
   const did = [];
   const rt = bin ? inspect() : { browser: false };
+  const broken = !!bin && rt.runs === false; // a pinned file that does not answer --version (a shim, a deleted install) is no agent-browser
   const own = ownBinary();
   // an old agent-browser pinned from before hallpass shipped its own, or an older copy that an earlier hallpass put in the runtime folder (ours to update)
   const stale = !!bin && rt.outdated && (!own || own.startsWith(runtimeDir() + path.sep));
-  const needChrome = rt.browser !== true || stale; // "cannot tell" runs the (idempotent) installer too
-  if ((!bin || rt.browser === false || stale) && autoInstallOff()) throw new Error('something is missing and automatic install is disabled (HALLPASS_NO_AUTO_INSTALL=1). Run: npm i -g agent-browser && agent-browser install');
-  if (!bin || stale) {
+  const needChrome = rt.browser !== true || stale || broken; // "cannot tell" runs the (idempotent) installer too
+  if ((!bin || rt.browser === false || stale || broken) && autoInstallOff()) throw new Error(`something is missing and automatic install is disabled (HALLPASS_NO_AUTO_INSTALL=1). Run: npm i -g agent-browser@~${TESTED_AGENT_BROWSER}.0 && agent-browser install`);
+  if (!bin || stale || broken) {
     say(log, stale ? `agent-browser ${rt.version} is older than the ${TESTED_AGENT_BROWSER}.x line hallpass needs; installing ${TESTED_AGENT_BROWSER}.x into ${runtimeDir()} ...` : `installing agent-browser ${TESTED_AGENT_BROWSER}.x into ${runtimeDir()} ...`);
     fs.mkdirSync(runtimeDir(), { recursive: true });
     run('npm', ['install', '--prefix', runtimeDir(), '--no-audit', '--no-fund', '--loglevel=error', `agent-browser@~${TESTED_AGENT_BROWSER}.0`], log);
     bin = findBinary({ repin: true });
+    const got = versionOf(bin);
+    if (!got) throw new Error(`the installed agent-browser at ${bin} does not run`);
+    if (olderThanTested(got, MIN_AGENT_BROWSER)) throw new Error(`the installed agent-browser is ${got}, older than the ${MIN_AGENT_BROWSER} line hallpass can drive; the install did not provide ${TESTED_AGENT_BROWSER}.x`);
+    if (olderThanTested(got)) say(log, `note: agent-browser ${got} is in use, not the tested ${TESTED_AGENT_BROWSER}.x (the install did not replace it); it should still work`);
     did.push('agent-browser');
   }
   if (needChrome) {
@@ -122,7 +129,7 @@ export function withLock(fn) {
  */
 export function ensureReady() {
   if (ready()) return null;
-  if (autoInstallOff()) return { status: 'failed', reason: 'not_installed', detail: 'agent-browser or Chrome is missing and automatic install is disabled. Run: hallpass setup (or npm i -g agent-browser && agent-browser install)' };
+  if (autoInstallOff()) return { status: 'failed', reason: 'not_installed', detail: `agent-browser or Chrome is missing (or not runnable) and automatic install is disabled. Run: hallpass setup (or npm i -g agent-browser@~${TESTED_AGENT_BROWSER}.0 && agent-browser install)` };
   if (process.env.HALLPASS_ACTOR === 'mcp') {
     const failed = recentFailure();
     if (failed && !settingUp()) return { status: 'failed', reason: 'not_installed', detail: `The automatic first-run install failed: ${failed}. Tell the user; they can fix the cause (network, proxy, disk) and run: hallpass setup` };
@@ -131,5 +138,5 @@ export function ensureReady() {
   }
   if (settingUp()) return { status: 'failed', reason: 'setting_up', detail: 'Another hallpass process is installing the browser components. Retry in a minute.' };
   try { withLock(() => setup({ log: (m) => m && process.stderr.write(`hallpass setup: ${m}\n`) })); return null; }
-  catch (e) { return { status: 'failed', reason: 'not_installed', detail: `Automatic install failed: ${e.message}. Install by hand: npm i -g agent-browser && agent-browser install` }; }
+  catch (e) { return { status: 'failed', reason: 'not_installed', detail: `Automatic install failed: ${e.message}. Install by hand: npm i -g agent-browser@~${TESTED_AGENT_BROWSER}.0 && agent-browser install` }; }
 }

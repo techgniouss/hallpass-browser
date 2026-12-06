@@ -100,7 +100,10 @@ export function versionOf(bin) {
   return /(\d+\.\d+\.\d+)/.exec(r.stdout || '')?.[1] || null;
 }
 /** true when a version is on an older minor line than the one hallpass is tested with. */
-export const olderThanTested = (v) => { const a = String(v || '').split('.').map(Number), b = TESTED_AGENT_BROWSER.split('.').map(Number); return a.length >= 2 && !a.some(Number.isNaN) && (a[0] < b[0] || (a[0] === b[0] && a[1] < b[1])); };
+// Below MIN_AGENT_BROWSER hallpass refuses to run (0.27 loses the visible login window on current Chrome). From there up to the tested line it
+// works and is only reported, with a nudge to run `hallpass setup`.
+export const MIN_AGENT_BROWSER = '0.41';
+export const olderThanTested = (v, line = TESTED_AGENT_BROWSER) => { const a = String(v || '').split('.').map(Number), b = line.split('.').map(Number); return a.length >= 2 && !a.some(Number.isNaN) && (a[0] < b[0] || (a[0] === b[0] && a[1] < b[1])); };
 
 // Where agent-browser may come from, in trust order. Our own dependency and our own runtime folder come BEFORE anything an
 // environment variable or PATH could steer; the result is then pinned (see above).
@@ -114,7 +117,8 @@ function resolveFromPath() {
       // npm global layout: <prefix>/agent-browser(.cmd) beside <prefix>/node_modules/agent-browser/bin/<native>
       const native = nativeIn(path.join(d, 'node_modules', 'agent-browser'));
       if (native) return (binCache = native);
-      if (!p.endsWith('.cmd')) return (binCache = p);
+      // a bare `agent-browser` on Windows is npm's sh shim (spawn cannot run it), and anything that does not answer --version is no binary
+      if (!p.endsWith('.cmd') && !(process.platform === 'win32' && n === 'agent-browser') && versionOf(p)) return (binCache = p);
     }
   }
   try {
@@ -122,7 +126,7 @@ function resolveFromPath() {
     const native = nativeIn(path.join(root, 'agent-browser'));
     if (native) return (binCache = native);
   } catch { /* fall through */ }
-  throw new Error('agent-browser not found. Run: hallpass setup   (or: npm i -g agent-browser && agent-browser install)');
+  throw new Error('agent-browser not found. Run: hallpass setup   (or: npm i -g agent-browser@~' + TESTED_AGENT_BROWSER + '.0 && agent-browser install)');
 }
 
 // Google refuses sign-in ("Couldn't sign you in / This browser or app may not be secure") in Chrome for Testing, the build
@@ -160,6 +164,15 @@ export function signInManually(profile, url, { timeoutMs = 15 * 60_000 } = {}) {
 /** agent-browser 0.41 and newer only accept [A-Za-z0-9_-] in a session name, but hallpass names sites after their host ("hp-site-example.com"). Dots become "_" on the way in; hallpass keeps using the dotted name everywhere else. */
 export const abSession = (s) => String(s).replace(/\./g, '_');
 
+// agent-browser reads connection and launch targets from AGENT_BROWSER_* variables (0.44 and newer also from config keys). Typed secrets travel to
+// whatever browser hallpass talks to, so a variable left in a shell (or set by an agent on its own command line) must not be able to point hallpass
+// at another browser, engine, profile, session or provider. Everything else (proxy, executable path, ...) still passes through.
+const STRIP_ENV = /^AGENT_BROWSER_(CDP|AUTO_CONNECT|PROVIDER|ALLOWED_DOMAINS|PROFILE|SESSION|SESSION_NAME|STATE|ENGINE|RESTORE.*|PIN_TAB|CONFIG)$/;
+export const cleanEnv = (src = process.env) => Object.fromEntries(Object.entries(src).filter(([k]) => !STRIP_ENV.test(k)));
+
+// Why a batch failed: the first failed command's own error (the batch itself prints nothing on stderr), with agent-browser's stable code.
+export const failureOf = (results) => { const f = results.find((x) => x && x.success === false); if (!f) return ''; const e = String(f.error || 'command failed'); return (f.code && !e.startsWith(f.code) ? `${f.code}: ` : '') + e; };
+
 export class Browser {
   constructor({ session, profile, headed = false, redactor, allowedDomains = null }) {
     Object.assign(this, { session, profile, headed, redactor, allowedDomains });
@@ -190,7 +203,7 @@ export class Browser {
     try {
       r = spawnSync(findBinary(), [...(bare ? ['--json'] : this._flags(wantJson)), ...args], {
         input, timeout, windowsHide: false, stdio: [input === undefined ? 'ignore' : 'pipe', fo, fe],
-        env: { AGENT_BROWSER_IDLE_TIMEOUT_MS: '7200000', ...this._launchEnv(), ...process.env, AGENT_BROWSER_HEADED: this.headed ? 'true' : 'false', ...extraEnv },
+        env: { AGENT_BROWSER_IDLE_TIMEOUT_MS: '7200000', ...this._launchEnv(), ...cleanEnv(), AGENT_BROWSER_HEADED: this.headed ? 'true' : 'false', ...extraEnv },
       });
     } finally { fs.closeSync(fo); fs.closeSync(fe); }
     const read = (f) => { try { return fs.readFileSync(path.join(dir, f), 'utf8'); } catch { return ''; } };
@@ -222,7 +235,7 @@ export class Browser {
     return {
       ok: r.ok && results.length === commands.length && results.every((x) => x.success),
       results: this.redactor.scrubDeep(results),
-      error: r.error || r.stderr,
+      error: r.error || r.stderr || this.redactor.scrub(failureOf(results)),
     };
   }
 

@@ -6,3 +6,7 @@ updates:
   - package-ecosystem: npm
     directory: /
     schedule: { interval: monthly }
+    ignore:
+      # agent-browser is pinned to a tested minor line (see CONTRIBUTING.md); a new line is a deliberate upgrade with a real-browser test run, not an automatic PR
+      - dependency-name: agent-browser
+        update-types: [version-update:semver-minor, version-update:semver-major]
