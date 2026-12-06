@@ -1,41 +1,66 @@
 import { mkdir, writeFile } from 'node:fs/promises';
+import { join, resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { setTimeout as sleep } from 'node:timers/promises';
 
-const endpoint = 'https://api.npmjs.org/downloads/range/last-month/hallpass-browser';
-const folder = 'docs/badges';
-const day = 86400000;
-function badge(label, value) {
-  return '<svg xmlns="http://www.w3.org/2000/svg" width="210" height="20" role="img" aria-label="'+label+': '+value+'"><title>'+label+': '+value+'</title><rect width="210" height="20" rx="3" fill="#555"/><path fill="#007ec6" d="M140 0h67q3 0 3 3v14q0 3-3 3h-67z"/><g fill="#fff" font-family="Verdana,sans-serif" font-size="11" text-anchor="middle"><text x="70" y="14">'+label+'</text><text x="175" y="14">'+value+'</text></g></svg>\n';
+const badges = [
+  { name: 'weekly', period: 'week', url: 'https://img.shields.io/npm/dw/hallpass-browser' },
+  { name: 'monthly', period: 'month', url: 'https://img.shields.io/npm/dm/hallpass-browser' },
+];
+
+// Shields also returns SVGs for errors, sometimes with a successful HTTP status.
+// Accept only a numeric downloads badge for the requested interval.
+export function validBadge(svg, period) {
+  if (!['week', 'month'].includes(period) || typeof svg !== 'string' || svg.length > 32768) return false;
+  const root = svg.trim().match(/^(?:<\?xml[^?]*\?>\s*)?<svg\b[^>]*>/i);
+  if (!root || !/\bxmlns=["']http:\/\/www\.w3\.org\/2000\/svg["']/.test(root[0]) ||
+      !/<\/svg>\s*$/.test(svg)) return false;
+  if (/<(?:script|foreignObject|iframe|object|embed)\b|<!DOCTYPE|<!ENTITY|\bon[a-z]+\s*=/i.test(svg)) return false;
+  const label = root[0].match(/\baria-label=(["'])(.*?)\1/i)?.[2];
+  const title = svg.match(/<title>([^<]*)<\/title>/i)?.[1];
+  const expected = new RegExp('^downloads:\\s*\\d+(?:[,.]\\d+)*\\s*[kmbt]?\\s*/\\s*' + period + '$', 'i');
+  return !!(label || title) && [label, title].filter(Boolean).every(value => expected.test(value.trim()));
 }
-async function load() {
-  for (let attempt = 0; attempt < 3; attempt++) {
+
+export async function downloadBadge(badge, { fetcher = fetch, pause = sleep } = {}) {
+  for (let attempt = 0; attempt < 2; attempt++) {
     try {
-      const response = await fetch(endpoint, {signal: AbortSignal.timeout(15000)});
-      if (response.ok) return await response.json();
-      if (response.status !== 429 && response.status < 500) throw new Error('HTTP '+response.status);
-      const header = response.headers.get('retry-after');
-      const delay = header ? (/^\d+$/.test(header) ? Number(header)*1000 : Date.parse(header)-Date.now()) : 15000*2**attempt;
-      if (attempt === 2 || !Number.isFinite(delay) || delay > 60000) return null;
-      await sleep(Math.max(1000, delay));
+      const response = await fetcher(badge.url, { signal: AbortSignal.timeout(15000), redirect: 'error' });
+      if (response.ok) {
+        const type = response.headers.get('content-type') || '';
+        if (!/^image\/svg\+xml(?:\s*;|$)/i.test(type)) throw new Error('unexpected content type');
+        const svg = await response.text();
+        if (!validBadge(svg, badge.period)) throw new Error('invalid or error badge');
+        return svg;
+      }
+      if (response.status !== 429 && response.status < 500) return null;
+      const retryAfter = response.headers.get('retry-after');
+      const delay = retryAfter ? (/^\d+$/.test(retryAfter) ? Number(retryAfter) * 1000 : Date.parse(retryAfter) - Date.now()) : 15000;
+      if (attempt || !Number.isFinite(delay) || delay > 60000) return null;
+      await pause(Math.max(1000, delay));
     } catch (error) {
-      console.warn(String(error));
-      if (attempt === 2) return null;
-      await sleep(15000*2**attempt);
+      console.warn(badge.name + ': ' + String(error));
+      if (attempt) return null;
+      await pause(15000);
     }
   }
+  return null;
 }
-const data = await load();
-const rows = data?.downloads;
-const valid = Array.isArray(rows) && rows.length === 30 && rows.every((r,i) =>
-  Number.isSafeInteger(r.downloads) && r.downloads >= 0 &&
-  /^\d{4}-\d{2}-\d{2}$/.test(r.day) && Number.isFinite(Date.parse(r.day)) &&
-  (i === 0 || Date.parse(r.day)-Date.parse(rows[i-1].day) === day));
-if (!valid) {
-  console.warn('::warning::npm statistics unavailable or incomplete; retaining existing badges');
-} else {
-  await mkdir(folder, {recursive:true});
-  for (const [name,label,days] of [['weekly','npm downloads / week',7],['monthly','npm downloads / month',30]]) {
-    const count = rows.slice(-days).reduce((sum,r)=>sum+r.downloads,0);
-    await writeFile(folder+'/'+name+'.svg',badge(label,String(count)));
+
+export async function refreshBadges({ folder = 'docs/badges', fetcher = fetch, pause = sleep } = {}) {
+  await mkdir(folder, { recursive: true });
+  // Fetch sequentially to avoid sending a burst to Shields.io.
+  for (const badge of badges) {
+    const svg = await downloadBadge(badge, { fetcher, pause });
+    if (svg === null) {
+      console.warn('::warning::Shields.io ' + badge.name + ' badge unavailable; retaining existing image');
+      continue;
+    }
+    await writeFile(join(folder, badge.name + '.svg'), svg);
+    console.log('Fetched original Shields.io ' + badge.name + ' badge');
   }
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
+  await refreshBadges();
 }
