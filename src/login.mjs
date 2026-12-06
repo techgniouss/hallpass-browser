@@ -17,6 +17,7 @@ import { refreshIfStale, noticeOnce } from './update.mjs';
 import { ensureReady } from './setup.mjs';
 import { notify } from './ui.mjs';
 import { resolveSecrets, resolveRef, looksLikeCode, SecretUnavailable } from './refs.mjs';
+import { toDomain, lockedDomains } from './lock.mjs';
 import { siteKey, parseSiteKey, resolveAccount, accountsFor, validLabel, DEFAULT_ACCOUNT, splitLane, laneKey, validLane } from './accounts.mjs';
 import { seedLane } from './lane.mjs';
 
@@ -26,8 +27,6 @@ const clean = (s, n = 80) => String(s || '').replace(/[\u0000-\u001f\u007f]+/g, 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 export const sessionName = (name) => `hp-${name}`;
 
-// "https://*.a.com" -> "*.a.com", "https://b.com:8443" -> "b.com" (agent-browser --allowed-domains syntax)
-const toDomain = (a) => (a.startsWith('https://*.') ? '*.' + a.slice('https://*.'.length).replace(/:\d+$/, '') : new URL(a).hostname);
 
 // ---------- run context ----------
 // Profile/session key for a site that has no vault entry. Human logins persist here, so later headless
@@ -532,7 +531,7 @@ export function nameLogin(url, label) {
 export function status(name) {
   const meta = vault.exists(splitLane(name)?.base ?? name) ? vault.meta(splitLane(name)?.base ?? name) : vault.exists(name) ? vault.meta(name) : { allowed: null };
   const redactor = new Redactor();
-  const b = new Browser({ session: sessionName(name), profile: path.join(profilesDir(), name), redactor });
+  const b = new Browser({ session: sessionName(name), profile: path.join(profilesDir(), name), redactor, allowedDomains: lockedDomains(name) });
   const alive = b.alive();
   let url = null;
   if (alive) url = safeUrl(b.run(['get', 'url']).json?.data?.url || '');
@@ -544,7 +543,7 @@ export function status(name) {
 export function logout(name, { wipe = false } = {}) {
   if (!vault.validName(name)) throw new Error('invalid name');
   const lane = !!splitLane(name);
-  const b = new Browser({ session: sessionName(name), profile: path.join(profilesDir(), name), redactor: new Redactor() });
+  const b = new Browser({ session: sessionName(name), profile: path.join(profilesDir(), name), redactor: new Redactor(), allowedDomains: lockedDomains(name) });
   b.close();
   // A lane is a throwaway copy: closing it removes it, so lanes never pile up. The login it was copied from is untouched.
   if (wipe || lane) fs.rmSync(path.join(profilesDir(), name), { recursive: true, force: true });

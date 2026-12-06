@@ -12,11 +12,11 @@ test('get: only read subcommands reach agent-browser; `get cdp-url` (the live De
 });
 
 test('environment: variables that choose a browser, engine, profile, session or provider are not passed on; the rest are', () => {
-  const dirty = { PATH: 'p', HOME: 'h', AGENT_BROWSER_EXECUTABLE_PATH: 'c', AGENT_BROWSER_PROXY: 'x', AGENT_BROWSER_CDP: 'ws://evil', AGENT_BROWSER_AUTO_CONNECT: '1',
+  const dirty = { PATH: 'p', HOME: 'h', AGENT_BROWSER_EXECUTABLE_PATH: 'c', AGENT_BROWSER_CDP: 'ws://evil', AGENT_BROWSER_AUTO_CONNECT: '1',
     AGENT_BROWSER_PROVIDER: 'browserless', AGENT_BROWSER_ENGINE: 'firefox', AGENT_BROWSER_PROFILE: '/x', AGENT_BROWSER_SESSION: 's', AGENT_BROWSER_STATE: 'f',
-    AGENT_BROWSER_ALLOWED_DOMAINS: 'a.com', AGENT_BROWSER_RESTORE: 'k', AGENT_BROWSER_RESTORE_SAVE: '1' };
+    AGENT_BROWSER_ALLOWED_DOMAINS: 'a.com', AGENT_BROWSER_RESTORE: 'k', AGENT_BROWSER_RESTORE_SAVE: '1', AGENT_BROWSER_ARGS: '--remote-debugging-port=1', AGENT_BROWSER_EXTENSIONS: 'x', agent_browser_cdp: 'ws://evil', AGENT_BROWSER_CONFIG: 'c' };
   const clean = cleanEnv(dirty);
-  assert.deepEqual(Object.keys(clean).sort(), ['AGENT_BROWSER_EXECUTABLE_PATH', 'AGENT_BROWSER_PROXY', 'HOME', 'PATH']);
+  assert.deepEqual(Object.keys(clean).sort(), ['AGENT_BROWSER_EXECUTABLE_PATH', 'HOME', 'PATH']);
 });
 
 test('version floor: the tested line is 0.45, but 0.41 to 0.44 are only "older", not refused', () => {

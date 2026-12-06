@@ -8,6 +8,7 @@
 // `upload` (files from disk into a page) is vetted by upload.mjs and approved per batch; HALLPASS_UPLOAD=ask|allow|off.
 import path from 'node:path';
 import { Browser } from './ab.mjs';
+import { lockedDomains } from './lock.mjs';
 import { Redactor } from './redact.mjs';
 import { profilesDir } from './paths.mjs';
 import { ask, resetOutcome, lastOutcome, explainNoApproval, approvalTimeoutSec } from './ui.mjs';
@@ -52,6 +53,7 @@ export function guardBrowser({ session, command }) {
     const a = command[n];
     if (text.has(n)) continue;
     if (a.startsWith('--') && !LONG_FLAGS.has(a.split('=')[0])) return `flag ${a.split('=')[0]} is not allowed`;
+    if (a === '--new-tab' && command[0] !== 'click' && command[0] !== 'find') return `--new-tab only works on click. To open a page in a new tab use: tab new <url>`;
     if (/^-[A-Za-z]$/.test(a) && !SHORT_FLAGS.has(a)) return `flag ${a} is not allowed`;
     if (BAD_SCHEME.test(a)) return 'only http(s) URLs are allowed';
   }
@@ -186,7 +188,7 @@ function runAction(b, command) {
   return r;
 }
 
-const browserFor = (session) => new Browser({ session, profile: path.join(profilesDir(), session.slice(3)), redactor: new Redactor() });
+const browserFor = (session) => new Browser({ session, profile: path.join(profilesDir(), session.slice(3)), redactor: new Redactor(), allowedDomains: lockedDomains(session.slice(3)) });
 
 /** Returns { isError, text }. `approver` is injectable for tests only. */
 export function runBrowser({ session, command }, { approver = ask } = {}) {

@@ -22,6 +22,8 @@ export const writeCfg = (patch, { replace = false } = {}) => fs.writeFileSync(cf
 const pinned = () => { const p = readCfg().agentBrowser; return typeof p === 'string' && fs.existsSync(p) ? p : null; };
 const pin = (p, { human = false } = {}) => { try { fs.writeFileSync(cfgFile(), JSON.stringify({ ...readCfg(), agentBrowser: p, agentBrowserPinnedBy: human ? 'person' : 'auto' }), { mode: 0o600 }); } catch { /* best effort */ } };
 export const pinnedByHuman = () => readCfg().agentBrowserPinnedBy === 'person';
+/** The path a person pinned (`doctor --repin`) when that file no longer exists, else null. It is kept in config.json, not overwritten by the copy used meanwhile. */
+export const vanishedHumanPin = () => { const c = readCfg(); return c.agentBrowserPinnedBy === 'person' && typeof c.agentBrowser === 'string' && !fs.existsSync(c.agentBrowser) ? c.agentBrowser : null; };
 
 // The agent-browser release line this version of hallpass was developed and tested against. Newer lines may change CLI output.
 export const TESTED_AGENT_BROWSER = '0.45';
@@ -40,7 +42,7 @@ export function findBinary({ repin = false, human = false } = {}) {
     if (p) return (binCache = p);
   }
   const found = resolveFromPath();
-  pin(found, { human });
+  if (repin || !vanishedHumanPin()) pin(found, { human }); // a person's pin whose file vanished is left for them to re-pin; this run just uses the best copy
   return (binCache = found);
 }
 
@@ -167,8 +169,10 @@ export const abSession = (s) => String(s).replace(/\./g, '_');
 // agent-browser reads connection and launch targets from AGENT_BROWSER_* variables (0.44 and newer also from config keys). Typed secrets travel to
 // whatever browser hallpass talks to, so a variable left in a shell (or set by an agent on its own command line) must not be able to point hallpass
 // at another browser, engine, profile, session or provider. Everything else (proxy, executable path, ...) still passes through.
-const STRIP_ENV = /^AGENT_BROWSER_(CDP|AUTO_CONNECT|PROVIDER|ALLOWED_DOMAINS|PROFILE|SESSION|SESSION_NAME|STATE|ENGINE|RESTORE.*|PIN_TAB|CONFIG)$/;
-export const cleanEnv = (src = process.env) => Object.fromEntries(Object.entries(src).filter(([k]) => !STRIP_ENV.test(k)));
+const KEEP_ENV = new Set(['EXECUTABLE_PATH', 'DEFAULT_TIMEOUT', 'IDLE_TIMEOUT_MS', 'HEADED', 'CONTENT_BOUNDARIES', 'MAX_OUTPUT', 'NO_XVFB', 'NO_VERSION_CHECK', 'COLOR_SCHEME', 'HIDE_SCROLLBARS', 'CA_CERT', 'USE_SYSTEM_CA']);
+// Allowlist, compared upper-cased (Windows names are case-insensitive): every other AGENT_BROWSER_* variable is dropped. That covers ARGS, EXTENSIONS,
+// INIT_SCRIPTS, CONFIG, PLUGINS, CDP, PROVIDER, ENGINE, PROFILE, SESSION, STATE, RESTORE*, ALLOWED_DOMAINS and anything a later release adds.
+export const cleanEnv = (src = process.env) => Object.fromEntries(Object.entries(src).filter(([k]) => { const u = k.toUpperCase(); return !u.startsWith('AGENT_BROWSER_') || KEEP_ENV.has(u.slice(14)); }));
 
 // Why a batch failed: the first failed command's own error (the batch itself prints nothing on stderr), with agent-browser's stable code.
 export const failureOf = (results) => { const f = results.find((x) => x && x.success === false); if (!f) return ''; const e = String(f.error || 'command failed'); return (f.code && !e.startsWith(f.code) ? `${f.code}: ` : '') + e; };
@@ -179,7 +183,9 @@ export class Browser {
   }
 
   _flags(json = true) {
-    const f = ['--session', abSession(this.session), '--profile', this.profile];
+    const f = ['--session', abSession(this.session)];
+    // a locked session (--allowed-domains) is a fresh temporary browser: agent-browser rejects the flag together with a profile (see lock.mjs)
+    if (!this.allowedDomains?.length) f.push('--profile', this.profile);
     if (json) f.push('--json');
     if (this.headed) f.push('--headed');
     if (this.allowedDomains?.length) f.push('--allowed-domains', this.allowedDomains.join(','));

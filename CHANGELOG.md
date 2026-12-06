@@ -16,7 +16,10 @@ Fixed (found by the upgrade review, same on 0.41 unless noted)
 - **`AGENT_BROWSER_*` variables that pick a browser, engine, profile, session or provider are no longer passed to agent-browser** (see SECURITY.md); 0.44 and 0.45 read more of them than 0.41 did.
 - dependabot no longer proposes agent-browser minor or major bumps; moving to a new line is a deliberate change with a real-browser run.
 
-Known, not changed here: `--lock-navigation` logins (agent-browser `--allowed-domains`) cannot work because agent-browser refuses that flag together with `--profile`, which hallpass always passes. This is the same on 0.41.2 and 0.45.0; those logins fail closed with `browser_error`.
+- **`--lock-navigation` works again.** agent-browser refuses `--allowed-domains` together with `--profile`, which hallpass always passed, so every locked login failed with `browser_error` (also on 0.41.2). A locked login now runs in a fresh temporary browser with no profile folder (nothing persists after it closes), and every later command for it (`do`, MCP, status, logout) is built the same way so it is not relaunched. New e2e test: a normal locked login works, later commands keep the lock, navigating outside is refused.
+- `open --new-tab` (and `--new-tab` on anything but `click`/`find`) is refused with a pointer to `tab new <url>`; agent-browser 0.44+ rejects it.
+- A pin a person made with `doctor --repin` is no longer overwritten when its file goes missing; hallpass uses its own copy meanwhile and `doctor` says to re-pin.
+- The `AGENT_BROWSER_*` filter is now an allowlist compared case-insensitively (Windows names are case-insensitive): `ARGS`, `EXTENSIONS`, `INIT_SCRIPTS`, `CONFIG`, `PLUGINS` and every other variable not listed in `src/ab.mjs` is dropped.
 
 Behaviour of the new agent-browser that you may notice
 - Unknown flags and a missing file for `upload` are now errors (`file_not_found`); hallpass already refused flags outside its allowlist and always passes absolute upload paths.

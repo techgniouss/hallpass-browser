@@ -13,7 +13,7 @@ import { normalizeAllowed, parseOrigin } from '../src/origin.mjs';
 import { parseTotpInput, base32Decode } from '../src/totp.mjs';
 import { isTTY, ask, askHidden, readAllStdin } from '../src/prompt.mjs';
 import { login, openSite, resume, status, logout, clearState, nameLogin } from '../src/login.mjs';
-import { findBinary, TESTED_AGENT_BROWSER, MIN_AGENT_BROWSER } from '../src/ab.mjs';
+import { findBinary, TESTED_AGENT_BROWSER, MIN_AGENT_BROWSER, vanishedHumanPin } from '../src/ab.mjs';
 import { home } from '../src/paths.mjs';
 import { install, mcpConfig, TARGETS, MCP_TARGETS } from '../src/install.mjs';
 import { parseExpiry, resetUses, revokeGrant } from '../src/policy.mjs';
@@ -423,6 +423,7 @@ switch (cmd) {
     const checks = [];
     const add = (name, okk, detail) => checks.push({ name, ok: okk, detail });
     add('node >= 22', Number(process.versions.node.split('.')[0]) >= 22, process.versions.node);
+    { const gone = vanishedHumanPin(); if (gone) add('pinned agent-browser', false, `you pinned ${gone}, but that file no longer exists; hallpass is using its own copy for now. Run: hallpass doctor --repin`); }
     try { const bin = findBinary(); const rt = inspectRuntime(); add('chrome for agent-browser', rt.browser !== false, rt.browser === false ? 'not installed: run hallpass setup' : rt.browser ? 'installed' : 'could not tell (older/newer agent-browser)'); const r = spawnSync(bin, ['--version'], { encoding: 'utf8' }); const ver = /(\d+\.\d+)\.\d+/.exec(r.stdout || '')?.[1]; add('agent-browser', r.status === 0, `${(r.stdout || '').trim()} (pinned: ${bin})`); add('agent-browser compatibility', !rt.unsupported && rt.runs !== false, rt.runs === false ? `the pinned agent-browser does not run (${bin}). Run: hallpass setup` : ver === TESTED_AGENT_BROWSER ? `${ver}.x is the tested release line` : rt.unsupported ? `agent-browser ${rt.version} is older than the ${MIN_AGENT_BROWSER}.x line hallpass can drive; on current Chrome its visible login window can lose the page. Run: hallpass setup` : rt.outdated ? `NOTE: agent-browser ${rt.version} is older than the tested ${TESTED_AGENT_BROWSER}.x line. It should work; hallpass setup moves you to the tested one`  : `NOTE: hallpass was tested with ${TESTED_AGENT_BROWSER}.x; you have ${ver || 'unknown'}. It may work, but report anything odd`); } catch (e) { add('agent-browser', false, e.message); }
     try { const b = backend(); const k = masterKey({ create: false }); add('keystore', true, `${b.name}; master key ${k ? 'present' : 'not created yet (created on first "hallpass add")'}`); } catch (e) { add('keystore', false, e.message); }
     { const o = obscuraHealth(); add('obscura (optional fetch)', o.ok, o.detail); }

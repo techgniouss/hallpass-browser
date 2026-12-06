@@ -66,7 +66,7 @@ after(async () => {
   // close every browser session this run created: the names are exactly the profile folders in OUR temp home,
   // so this can never touch a real user's sessions
   const created = fs.existsSync(path.join(HOME, 'profiles')) ? fs.readdirSync(path.join(HOME, 'profiles')) : [];
-  for (const n of new Set([...created, 'simple', 'twostep', 'totp', 'captcha', 'badpw', 'phish', 'site-127.0.0.1'])) await hp(['logout', n, '--wipe']);
+  for (const n of new Set([...created, 'simple', 'twostep', 'totp', 'captcha', 'badpw', 'phish', 'locksimple', 'lockphish', 'site-127.0.0.1'])) await hp(['logout', n, '--wipe']);
   site.close();
 });
 
@@ -235,8 +235,24 @@ test('--lock-navigation: a hostile redirect is blocked and nothing reaches the a
   await add('lockphish', 'phish', { extra: ['--lock-navigation'] });
   const r = await hp(['login', 'lockphish', '--headless']);
   assert.notEqual(r.json?.status, 'logged_in', r.out + r.err);
+  assert.match(r.json?.detail || '', /blocked by the domain filter/, 'the locked browser started and the filter blocked the hop (not a launch failure): ' + r.out + r.err);
   assert.equal(site.log.posts.filter((x) => x.host.startsWith('127.0.0.1') && x.path.startsWith('/phish')).length, 0);
   await hp(['logout', 'lockphish', '--wipe']);
+});
+
+test('--lock-navigation: a normal login works in a fresh locked browser, and later commands keep the lock', { timeout: 300_000 }, async () => {
+  // agent-browser refuses --allowed-domains together with --profile, so a locked login runs without a profile folder (src/lock.mjs)
+  await add('locksimple', 'simple', { extra: ['--lock-navigation'] });
+  const r = await hp(['login', 'locksimple', '--headless']);
+  assert.equal(r.json?.status, 'logged_in', r.out + r.err);
+  assert.equal(fs.existsSync(path.join(HOME, 'profiles', 'locksimple')), false, 'a locked login keeps no profile folder');
+  const t = await hp(['do', 'hp-locksimple', 'get', 'text', 'h1']);
+  assert.match(t.out, /Welcome back/, 'later commands reach the same locked browser (no relaunch, page kept)');
+  const away = await hp(['do', 'hp-locksimple', 'open', 'http://example.invalid/']);
+  assert.notEqual(away.code, 0, 'navigating outside the approved origins is refused: ' + away.out + away.err);
+  const still = await hp(['do', 'hp-locksimple', 'get', 'url']);
+  assert.match(still.out, /localhost/, 'still on the approved origin: ' + still.out);
+  await hp(['logout', 'locksimple', '--wipe']);
 });
 
 test('closing the window mid-login: resume says so instead of spawning a blank browser', { timeout: 300_000 }, async () => {
