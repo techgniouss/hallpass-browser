@@ -6,12 +6,13 @@ import { setTimeout as sleep } from 'node:timers/promises';
 const badges = [
   { name: 'weekly', period: 'week', url: 'https://img.shields.io/npm/dw/hallpass-browser' },
   { name: 'monthly', period: 'month', url: 'https://img.shields.io/npm/dm/hallpass-browser' },
+  { name: 'yearly', period: 'year', url: 'https://img.shields.io/npm/dy/hallpass-browser' },
 ];
 
 // Shields also returns SVGs for errors, sometimes with a successful HTTP status.
 // Accept only a numeric downloads badge for the requested interval.
 export function validBadge(svg, period) {
-  if (!['week', 'month'].includes(period) || typeof svg !== 'string' || svg.length > 32768) return false;
+  if (!['week', 'month', 'year'].includes(period) || typeof svg !== 'string' || svg.length > 32768) return false;
   const root = svg.trim().match(/^(?:<\?xml[^?]*\?>\s*)?<svg\b[^>]*>/i);
   if (!root || !/\bxmlns=["']http:\/\/www\.w3\.org\/2000\/svg["']/.test(root[0]) ||
       !/<\/svg>\s*$/.test(svg)) return false;
@@ -54,6 +55,12 @@ export async function refreshBadges({ folder = 'docs/badges', fetcher = fetch, p
     const svg = await downloadBadge(badge, { fetcher, pause });
     if (svg === null) {
       console.warn('::warning::Shields.io ' + badge.name + ' badge unavailable; retaining existing image');
+      // On the first yearly refresh only, provide an honest placeholder if no cache exists.
+      if (badge.name === 'yearly') {
+        const placeholder = '<svg xmlns="http://www.w3.org/2000/svg" width="180" height="20" role="img" aria-label="yearly downloads: unavailable"><title>yearly downloads: unavailable</title><rect width="180" height="20" rx="3" fill="#555"/><text x="90" y="14" fill="#fff" font-size="11" text-anchor="middle">yearly downloads: unavailable</text></svg>';
+        try { await writeFile(join(folder, 'yearly.svg'), placeholder, { flag: 'wx' }); }
+        catch (error) { if (error.code !== 'EEXIST') throw error; }
+      }
       continue;
     }
     await writeFile(join(folder, badge.name + '.svg'), svg);
