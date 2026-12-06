@@ -1,6 +1,6 @@
 {
   "name": "hallpass-browser",
-  "version": "1.8.0",
+  "version": "1.9.0",
   "description": "Open any website in a browser your AI agent can drive and log in safely: credentials the agent can use but never read, with a hand-off to you for CAPTCHA/MFA. CLI, MCP server, and plugins for Claude Code, Codex, Gemini CLI and Antigravity.",
   "keywords": [
     "ai-agent",
@@ -24,7 +24,7 @@
     "hallpass": "bin/hallpass.mjs"
   },
   "engines": {
-    "node": ">=20"
+    "node": ">=22"
   },
   "files": [
     "bin",
@@ -71,6 +71,6 @@
     "url": "https://github.com/techgniouss/hallpass-browser/issues"
   },
   "dependencies": {
-    "agent-browser": "~0.41.1"
+    "agent-browser": "~0.45.0"
   }
 }

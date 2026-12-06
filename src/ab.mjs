@@ -24,7 +24,7 @@ const pin = (p, { human = false } = {}) => { try { fs.writeFileSync(cfgFile(), J
 export const pinnedByHuman = () => readCfg().agentBrowserPinnedBy === 'person';
 
 // The agent-browser release line this version of hallpass was developed and tested against. Newer lines may change CLI output.
-export const TESTED_AGENT_BROWSER = '0.41';
+export const TESTED_AGENT_BROWSER = '0.45';
 
 let binCache;
 export function findBinary({ repin = false, human = false } = {}) {
@@ -44,17 +44,47 @@ export function findBinary({ repin = false, human = false } = {}) {
   return (binCache = found);
 }
 
-// The native binary inside an agent-browser package folder, or null. Linux has glibc and musl builds; take whichever exists.
-function nativeIn(pkgDir) {
+// Linux has glibc and musl builds of the native binary; npm installs the one matching the host's libc. Same detection as
+// agent-browser's own launcher (no subprocess): glibc reports its version, else look for the musl loader.
+function hostLibc() {
+  if (process.platform !== 'linux') return null;
+  try {
+    process.report.excludeNetwork = true;
+    const r = process.report.getReport();
+    if (r.header.glibcVersionRuntime) return 'gnu';
+    if (r.sharedObjects.some((p) => /(?:^|\/)ld-musl-|libc\.musl-/.test(p))) return 'musl';
+  } catch { /* fall through to the loader check */ }
+  return fs.existsSync(`/lib/ld-musl-${process.arch === 'arm64' ? 'aarch64' : 'x86_64'}.so.1`) ? 'musl' : 'gnu';
+}
+
+// A zero-byte file is what a failed download leaves behind, never a runnable binary.
+const usable = (p) => { try { return fs.statSync(p).size > 0; } catch { return false; } };
+
+// npm run with --ignore-scripts can leave the binary without its execute bit: fix it rather than fail later with "permission denied"
+function runnable(p) {
+  if (!usable(p)) return null;
+  if (process.platform !== 'win32') { try { fs.accessSync(p, fs.constants.X_OK); } catch { try { fs.chmodSync(p, 0o755); } catch { return null; } } }
+  return p;
+}
+
+// The native binary belonging to an agent-browser package folder, or null.
+//   0.43 and newer: a per-platform package installed beside it (node_modules/@agent-browser/cli-<os>-<arch>[-gnu|-musl|-msvc]/bin/agent-browser[.exe]),
+//                   or nested inside it by some package managers.
+//   0.42 and older: the binary sits in the package's own bin/ folder (agent-browser-<os>-<arch>).
+// Newer layout first; the old one stays supported so a pinned or still-installed older copy keeps working.
+export function nativeIn(pkgDir) {
   const arch = process.arch === 'arm64' ? 'arm64' : 'x64';
-  const names = { win32: ['agent-browser-win32-x64.exe'], darwin: [`agent-browser-darwin-${arch}`], linux: [`agent-browser-linux-${arch}`, `agent-browser-linux-musl-${arch}`] }[process.platform] || [];
-  for (const n of names) {
-    const p = path.join(pkgDir, 'bin', n);
-    if (!fs.existsSync(p)) continue;
-    // npm run with --ignore-scripts leaves the binary without its execute bit: fix it rather than fail later with "permission denied"
-    if (process.platform !== 'win32') { try { fs.accessSync(p, fs.constants.X_OK); } catch { try { fs.chmodSync(p, 0o755); } catch { continue; } } }
-    return p;
+  const libc = hostLibc();
+  const pkgs = { win32: [['cli-win32-x64-msvc', 'agent-browser.exe']], darwin: [[`cli-darwin-${arch}`, 'agent-browser']],
+    linux: (libc === 'musl' ? ['musl', 'gnu'] : ['gnu', 'musl']).map((l) => [`cli-linux-${arch}-${l}`, 'agent-browser']) }[process.platform] || [];
+  for (const [pkg, file] of pkgs) {
+    for (const base of [path.join(path.dirname(pkgDir), '@agent-browser'), path.join(pkgDir, 'node_modules', '@agent-browser')]) {
+      const p = runnable(path.join(base, pkg, 'bin', file));
+      if (p) return p;
+    }
   }
+  const names = { win32: ['agent-browser-win32-x64.exe'], darwin: [`agent-browser-darwin-${arch}`], linux: [`agent-browser-linux-${arch}`, `agent-browser-linux-musl-${arch}`] }[process.platform] || [];
+  for (const n of names) { const p = runnable(path.join(pkgDir, 'bin', n)); if (p) return p; }
   return null;
 }
 
@@ -127,7 +157,7 @@ export function signInManually(profile, url, { timeoutMs = 15 * 60_000 } = {}) {
   });
 }
 
-/** agent-browser 0.41+ only accepts [A-Za-z0-9_-] in a session name, but hallpass names sites after their host ("hp-site-example.com"). Dots become "_" on the way in; hallpass keeps using the dotted name everywhere else. */
+/** agent-browser 0.41 and newer only accept [A-Za-z0-9_-] in a session name, but hallpass names sites after their host ("hp-site-example.com"). Dots become "_" on the way in; hallpass keeps using the dotted name everywhere else. */
 export const abSession = (s) => String(s).replace(/\./g, '_');
 
 export class Browser {

@@ -75,7 +75,7 @@ No credential was ever given to the agent. The browser profile keeps the session
 
 ## Quick start (about two minutes)
 
-Requirements: **Node 20+**. Nothing else: the browser tooling and Chrome (about 150 MB, once) are fetched automatically.
+Requirements: **Node 22+**. Nothing else: the browser tooling and Chrome (about 150 MB, once) are fetched automatically.
 
 ```bash
 npm i -g hallpass-browser      # gives you the `hallpass` command
@@ -283,7 +283,7 @@ Everything runs against local mock sites. The detection corpus is structural re-
 ## Known limits
 
 - **Windows** is the most exercised platform. macOS and Linux pass CI, but CI uses the file keystore there; the real Keychain (macOS) and libsecret (Linux) paths and the zenity/osascript dialogs have not been run by hand.
-- **agent-browser compatibility:** tested against 0.41.x (0.27.x also needs a Chrome older than about 155: its headed window loses the page on newer Chrome). Other releases may change output formats; `hallpass doctor` tells you which version you have.
+- **agent-browser compatibility:** tested against 0.45.x (0.41 to 0.44 are expected to work, with the binary found in either layout; 0.27.x also needs a Chrome older than about 155: its headed window loses the page on newer Chrome). Other releases may change output formats; `hallpass doctor` tells you which version you have.
 - Logins inside **iframes or shadow DOM** are not auto-filled (the page still reads as a login wall, so a person is asked). Sites needing extra fields (e.g. AWS IAM account ID) need a site recipe (not built, see [ROADMAP](ROADMAP.md)).
 - **Passkeys/WebAuthn** can be used by *you* in the hand-off window, but Hallpass cannot store or replay them. Reading **email/SMS codes** and a **separate-user broker** are not built.
 - **Access levels remove the pop-ups, which are the main defence against a web page that tries to make the agent click "Delete"**. Use `trusted` with named sites and a time limit rather than `full --forever`. Like the rest of the gate they stop a prompt-injected agent, not a hostile process running as you: a shell agent can still call `agent-browser` directly.

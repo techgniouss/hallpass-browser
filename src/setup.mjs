@@ -62,13 +62,15 @@ export function setup({ log } = {}) {
   try { bin = findBinary(); } catch { /* install below */ }
   const did = [];
   const rt = bin ? inspect() : { browser: false };
-  const stale = !!bin && rt.outdated && !ownBinary(); // an old agent-browser pinned from before hallpass shipped its own
+  const own = ownBinary();
+  // an old agent-browser pinned from before hallpass shipped its own, or an older copy that an earlier hallpass put in the runtime folder (ours to update)
+  const stale = !!bin && rt.outdated && (!own || own.startsWith(runtimeDir() + path.sep));
   const needChrome = rt.browser !== true || stale; // "cannot tell" runs the (idempotent) installer too
   if ((!bin || rt.browser === false || stale) && autoInstallOff()) throw new Error('something is missing and automatic install is disabled (HALLPASS_NO_AUTO_INSTALL=1). Run: npm i -g agent-browser && agent-browser install');
   if (!bin || stale) {
     say(log, stale ? `agent-browser ${rt.version} is older than the ${TESTED_AGENT_BROWSER}.x line hallpass needs; installing ${TESTED_AGENT_BROWSER}.x into ${runtimeDir()} ...` : `installing agent-browser ${TESTED_AGENT_BROWSER}.x into ${runtimeDir()} ...`);
     fs.mkdirSync(runtimeDir(), { recursive: true });
-    run('npm', ['install', '--prefix', runtimeDir(), '--no-audit', '--no-fund', '--loglevel=error', `agent-browser@~${TESTED_AGENT_BROWSER}.1`], log);
+    run('npm', ['install', '--prefix', runtimeDir(), '--no-audit', '--no-fund', '--loglevel=error', `agent-browser@~${TESTED_AGENT_BROWSER}.0`], log);
     bin = findBinary({ repin: true });
     did.push('agent-browser');
   }

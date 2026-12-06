@@ -22,7 +22,7 @@ import { fetchPage } from './fetch.mjs';
 export { guardBrowser };
 import { profilesDir } from './paths.mjs';
 
-const VERSION = '1.8.0';
+const VERSION = '1.9.0';
 
 export const INSTRUCTIONS = `hallpass opens websites in a browser you can drive, and handles login safely.
 

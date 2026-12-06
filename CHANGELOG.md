@@ -1,5 +1,21 @@
 # Changelog
 
+## 1.9.0 (agent-browser 0.45)
+
+Changed
+- **agent-browser moves from the 0.41 line to 0.45** (`~0.45.0`). Checked on the real 0.45.0 binary: every command hallpass sends (`open`, `get url/text/attr`, `snapshot`, `eval --stdin`, `batch --bail`, `fill`, `click`, `press`, `upload`, `screenshot`, `session list`, `close`, `doctor --quick --offline`) answers with the same JSON shape as 0.41.2, including a typed value that starts with `-` through `batch`. All unit tests (131) and all real-Chrome suites (94: e2e, accounts, lanes, MCP, gate, upload, detect) pass on it.
+- **The native binary now lives in a per-platform npm package** (`@agent-browser/cli-<os>-<arch>`, installed beside agent-browser since 0.43) instead of the package's own `bin/`. Hallpass looks there first, then in the old `bin/` layout, so an older copy that is still installed keeps working. A zero-byte leftover from a failed download is never picked. Without this change the upgrade would have reported "agent-browser not found".
+- **Node 22 or newer** (was 20): agent-browser 0.45 requires it, and CI has only ever run Node 22. `hallpass doctor` checks for 22.
+- The first-run install into `~/.hallpass/runtime` asks for `~0.45.0` (it asked for `~<line>.1`, which no 0.45 release satisfies), and a copy there older than the tested line is now replaced instead of being kept.
+
+Behaviour of the new agent-browser that you may notice
+- Unknown flags and a missing file for `upload` are now errors (`file_not_found`); hallpass already refused flags outside its allowlist and always passes absolute upload paths.
+- `fill`, `type`, `check`, `select` refuse read-only, disabled or hidden targets with a stable code; a login fill on such a page reports "did not apply" as before.
+- A ref taken before a full page load fails ("no longer loaded") instead of hitting another element; take a new snapshot after navigating.
+- Snapshots carry short `hint="..."` text for controls with no accessible name.
+
+Tests: `test/setup.test.mjs` covers both binary layouts, preference for the new one, empty files and nested installs; the pin and version-line tests moved to 0.45.
+
 ## 1.8.0 (parallel lanes: one login, several browsers at once)
 
 Added
