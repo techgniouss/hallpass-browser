@@ -105,7 +105,7 @@ const HELP = `hallpass - agent logins with credentials the agent can use but not
     --require-approval        every sign-in needs a native yes/no dialog that only the person can click (no GUI = deny)
     --expires <12h|30d|2w|date>   credential stops working after this
     --max-uses <n>            credential stops working after n sign-ins
-    --lock-navigation         refuse navigation outside approved origins for the whole session
+    --lock-navigation         refuse navigation outside approved origins for the whole session (runs in a fresh temporary browser: nothing is kept after it closes)
     --password-ref <ref>      use a password manager instead of storing the password: op://Vault/Item/field | bw:<item-id> | pass:<path>
     --totp-ref <ref>          same, for the one-time code; --username <u> to skip the username prompt (terminal only)
     --stdin-json              read {"username","password","totp"} from stdin (e.g. piped from a password manager)
