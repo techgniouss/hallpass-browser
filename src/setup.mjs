@@ -25,15 +25,20 @@ const say = (log, m) => { try { log?.(m); } catch { /* ignore */ } };
 export function inspect() {
   let bin = null;
   try { bin = findBinary(); } catch { /* not installed */ }
-  let browser = null;
+  let browser = null, issues = [];
   const version = bin ? versionOf(bin) : null;
   if (bin) {
     const r = spawnSync(bin, ['doctor', '--quick', '--offline', '--json'], { encoding: 'utf8', timeout: 60_000, windowsHide: true });
-    try { browser = JSON.parse(r.stdout).checks.find((c) => c.id === 'chrome.installed')?.status === 'pass'; } catch { /* older/newer CLI: unknown */ }
+    try {
+      const checks = JSON.parse(r.stdout).checks;
+      browser = checks.find((c) => c.id === 'chrome.installed')?.status === 'pass';
+      // what agent-browser itself is unhappy about, minus checks about things hallpass does not use (its saved states, providers, recording)
+      issues = checks.filter((c) => (c.status === 'fail' || c.status === 'warn') && !/^(security|providers|recording)\./.test(c.id)).map((c) => ({ id: String(c.id), status: c.status, message: String(c.message || '').slice(0, 200) }));
+    } catch { /* older/newer CLI: unknown */ }
   }
   const mine = !pinnedByHuman();
   // outdated: older than the tested line (worth upgrading, still works). unsupported: older than hallpass can drive (refused).
-  return { agentBrowser: bin, version, outdated: olderThanTested(version) && mine, unsupported: olderThanTested(version, MIN_AGENT_BROWSER) && mine, runs: !bin || !!version, browser }; // a version a person pinned on purpose is left alone (doctor warns)
+  return { agentBrowser: bin, version, outdated: olderThanTested(version) && mine, unsupported: olderThanTested(version, MIN_AGENT_BROWSER) && mine, runs: !bin || !!version, browser, issues }; // a version a person pinned on purpose is left alone (doctor warns)
 }
 
 // A positive answer is remembered for 12 hours (per pinned binary), so ordinary opens do not pay for a `doctor` run each time.

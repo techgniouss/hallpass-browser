@@ -48,11 +48,13 @@ async function hp(args, input, extraEnv = {}) {
   try { json = JSON.parse(r.out.trim().split(/\r?\n/).pop()); } catch { /* not json */ }
   return { code: r.code, json, out: r.out, err: r.err };
 }
+// hallpass keeps its browsers in a private agent-browser namespace (config.json); a test that talks to them directly has to name it
+const nsArgs = () => { try { return ['--namespace', JSON.parse(fs.readFileSync(path.join(HOME, 'config.json'), 'utf8')).namespace]; } catch { return []; } };
 async function ab(session, args, { headed = false } = {}) {
   // like hallpass itself, and like `hallpass do`: without --profile agent-browser attaches to a blank tab, not the page the person sees
   // and with the same launch settings: newer agent-browser releases treat a different HEADED/IDLE setting as a different browser
   const env = { AGENT_BROWSER_IDLE_TIMEOUT_MS: '7200000', ...process.env, AGENT_BROWSER_HEADED: headed ? 'true' : 'false' };
-  const r = await run('agent-browser', ['--session', abSession(session), '--profile', path.join(HOME, 'profiles', session.slice(3)), '--json', ...args], { shell: process.platform === 'win32', env });
+  const r = await run('agent-browser', [...nsArgs(), '--session', abSession(session), '--profile', path.join(HOME, 'profiles', session.slice(3)), '--json', ...args], { shell: process.platform === 'win32', env });
   return { ok: r.code === 0, out: r.out };
 }
 async function add(name, scenario, { password = PASSWORD, withTotp = false, extra = [] } = {}) {
@@ -255,15 +257,24 @@ test('--lock-navigation: a normal login works in a fresh locked browser, and lat
   await hp(['logout', 'locksimple', '--wipe']);
 });
 
+test('namespace: hallpass browsers are invisible to a plain agent-browser; the session is only reachable through the namespace', { timeout: 300_000 }, async () => {
+  const r = await hp(['login', 'simple']);
+  assert.equal(r.json?.status, 'logged_in', r.out + r.err);
+  const plain = await run('agent-browser', ['--json', 'session', 'list'], { shell: process.platform === 'win32' });
+  assert.ok(!plain.out.includes(abSession('hp-simple')), 'a plain agent-browser must not list hallpass sessions: ' + plain.out);
+  const inside = await run('agent-browser', [...nsArgs(), '--json', 'session', 'list'], { shell: process.platform === 'win32' });
+  assert.ok(inside.out.includes(abSession('hp-simple')), 'the namespaced list has it: ' + inside.out);
+});
+
 test('closing the window mid-login: resume says so instead of spawning a blank browser', { timeout: 300_000 }, async () => {
   const r = await hp(['open', `http://127.0.0.1:${site.port}/twostep/app`]);
   assert.equal(r.json?.status, 'needs_human', r.out + r.err);
   await ab(r.json.session, ['close'], { headed: true });
   // `close` returns before the daemon has exited (it still shows in `session list` for a second or two)
-  for (let i = 0; i < 30 && (await run('agent-browser', ['session', 'list'], { shell: process.platform === 'win32' })).out.includes(r.json.session); i++) await new Promise((res) => setTimeout(res, 300));
+  for (let i = 0; i < 30 && (await run('agent-browser', [...nsArgs(), 'session', 'list'], { shell: process.platform === 'win32' })).out.includes(r.json.session); i++) await new Promise((res) => setTimeout(res, 300));
   const st = await hp(['status', r.json.name]);
   assert.equal(st.json.browser_running, false);
-  const list = await run('agent-browser', ['session', 'list'], { shell: process.platform === 'win32' });
+  const list = await run('agent-browser', [...nsArgs(), 'session', 'list'], { shell: process.platform === 'win32' });
   assert.ok(!list.out.includes(r.json.session), 'status must not have launched a new browser');
   const res = await hp(['resume', r.json.name, '--timeout', '20']);
   assert.equal(res.json?.status, 'failed');
@@ -275,7 +286,7 @@ test('unreachable site: clear error, and no dead session left behind', { timeout
   assert.equal(r.json?.status, 'failed', r.out + r.err);
   assert.equal(r.json.reason, 'browser_error');
   assert.ok(r.json.detail.length > 5);
-  const list = await run('agent-browser', ['session', 'list'], { shell: process.platform === 'win32' });
+  const list = await run('agent-browser', [...nsArgs(), 'session', 'list'], { shell: process.platform === 'win32' });
   assert.ok(!list.out.includes('hp-site-localhost-9'), list.out);
 });
 

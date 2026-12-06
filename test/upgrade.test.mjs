@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
 const { guardBrowser } = await import('../src/act.mjs');
+const { fillErrorDetail } = await import('../src/login.mjs');
 const { cleanEnv, failureOf, olderThanTested, MIN_AGENT_BROWSER, TESTED_AGENT_BROWSER } = await import('../src/ab.mjs');
 
 test('get: only read subcommands reach agent-browser; `get cdp-url` (the live DevTools socket) never does', () => {
@@ -33,4 +34,11 @@ test('batch: a failed command surfaces its own code and message (the batch print
   assert.equal(failureOf([{ success: false }]), 'command failed');
   assert.equal(failureOf([{ success: true }]), '');
   assert.equal(failureOf([]), '');
+});
+
+test('fill failures explain themselves by agent-browser\'s code', () => {
+  for (const c of ['read_only', 'disabled', 'not_editable']) assert.match(fillErrorDetail(c), new RegExp(`${c}.*(read-only|disabled)`), c);
+  assert.match(fillErrorDetail('ambiguous'), /More than one field/);
+  assert.match(fillErrorDetail(null), /iframe or use a custom control/);
+  assert.match(fillErrorDetail('something_new'), /\(something_new\)/);
 });

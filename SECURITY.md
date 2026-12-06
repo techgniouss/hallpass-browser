@@ -26,6 +26,7 @@ Verified by `npm run test:e2e`, which logs in against a local site with a honeyp
 |---|---|
 | No credential tool | The MCP server exposes no tool that adds, reads or exports secrets; credentials enter only via `hallpass add` in a human terminal. |
 | Confined to hallpass's browsers | `browser` / `browser_screenshot` accept only `hp-*` sessions, so a model cannot steer your other agent-browser sessions. |
+| Private agent-browser namespace | Every browser hallpass starts runs in a random per-install agent-browser namespace (`--namespace hp-<16 hex>`, kept in `~/.hallpass/config.json`). A plain `agent-browser --session hp-<name> ...` typed by an agent cannot see or reach those browsers: it starts its own empty one. This is defence in depth behind the profile-folder fence, not a replacement for it: anyone who can read `config.json` can name the namespace. |
 | Narrow command set | An allowlist of page commands; long flags allowlisted (blocks `--cdp`, `--proxy`, `--headers`, `--init-script`, `--profile`, ...); no `eval`, `cookies`, `storage`, `state`, `download`, `network`. `upload` is allowed only with vetted files and a person's approval (below). `file:`/`javascript:`/`data:`/`chrome:` URLs rejected. This stops a prompt-injected page from turning the model into a local-file reader or cookie exfiltrator *via this tool*. |
 | Injection marking | Page content is returned inside `AGENT_BROWSER_PAGE_CONTENT nonce=...` markers. |
 | Clean protocol | stdout carries only JSON-RPC; tool errors come back in-band. |

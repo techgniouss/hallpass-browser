@@ -104,7 +104,7 @@ function buildCtx(name, meta, secrets, redactor, o, generic = false) {
     profile: path.join(profilesDir(), o.lane ? laneKey(name, o.lane) : name),
     trace: [],
   };
-  ctx.reset = () => { ctx.st = { fills: { user: 0, pass: 0, otp: 0 }, filledAny: false, stable: 0, idle: 0, capSeen: 0, wallSeen: 0, nullProbes: 0, blank: 0, badFills: 0, lastFill: null }; };
+  ctx.reset = () => { ctx.st = { fills: { user: 0, pass: 0, otp: 0 }, filledAny: false, stable: 0, idle: 0, capSeen: 0, wallSeen: 0, nullProbes: 0, blank: 0, badFills: 0, fillCode: null, lastFill: null }; };
   ctx.reset();
   ctx.mk = (headed) => new Browser({
     session: ctx.session, profile: ctx.profile, headed, redactor,
@@ -207,6 +207,7 @@ async function fill(ctx, p, kinds) {
   const r = ctx.browser.batch(cmds);
   if (!r.ok) {
     st.badFills++;
+    st.fillCode = (r.results || []).find((x) => x && x.success === false)?.code || st.fillCode || null;
     note(ctx, `fill ${kinds.join('+')} did not apply (page likely changed): ${String(r.error || '').slice(0, 120)}`);
     return;
   }
@@ -215,6 +216,14 @@ async function fill(ctx, p, kinds) {
   st.lastFill = { sig: sigOf(p), at: Date.now() };
   note(ctx, `filled ${kinds.join('+')} and ${p.submit === 'click' ? 'clicked submit' : 'pressed Enter'}`);
   await sleep(1200);
+}
+
+const SELECTOR_HINT = 'add selectors with hallpass add --username-selector/--password-selector/--submit-selector';
+/** The explanation for a login that kept failing to fill; `code` is agent-browser's own failure code for the fill, when it gave one. */
+export function fillErrorDetail(code) {
+  if (['read_only', 'disabled', 'not_editable'].includes(code)) return `The login field could not be typed into (${code}): it is read-only, disabled, hidden, or something sits on top of it. Nothing was typed into it. If this is the right page, a person may need to finish this step in a visible window, or ${SELECTOR_HINT} to point at the real field.`;
+  if (code === 'ambiguous') return `More than one field on the page matched the fill (${code}), so nothing was typed. Please ${SELECTOR_HINT}.`;
+  return `Could not apply the fill commands to the page repeatedly${code ? ` (${code})` : ''}. The login form may be inside an iframe or use a custom control; ${SELECTOR_HINT}.`;
 }
 
 const sigOf = (p) => { try { return `${new URL(p.url).origin}${new URL(p.url).pathname}|${+p.user}${+p.pass}${+p.otp}`; } catch { return p.url; } };
@@ -321,7 +330,7 @@ async function drive(ctx, { wait, deadline, noFill = false }) {
       if (st.idle >= 8) { if (!wait) return needsHuman(ctx, 'unknown_page'); st.idle = 0; }
       await sleep(1000);
     }
-    if (st.badFills >= 5) return fail(ctx, 'fill_error', 'Could not apply the fill commands to the page repeatedly. The login form may be inside an iframe or use a custom control; add selectors with hallpass add --username-selector/--password-selector/--submit-selector.');
+    if (st.badFills >= 5) return fail(ctx, 'fill_error', fillErrorDetail(st.fillCode));
   }
   return fail(ctx, 'timeout', 'Gave up waiting for the login to complete.');
 }

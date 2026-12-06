@@ -21,6 +21,14 @@ Fixed (found by the upgrade review, same on 0.41 unless noted)
 - A pin a person made with `doctor --repin` is no longer overwritten when its file goes missing; hallpass uses its own copy meanwhile and `doctor` says to re-pin.
 - The `AGENT_BROWSER_*` filter is now an allowlist compared case-insensitively (Windows names are case-insensitive): `ARGS`, `EXTENSIONS`, `INIT_SCRIPTS`, `CONFIG`, `PLUGINS` and every other variable not listed in `src/ab.mjs` is dropped.
 
+Added (use what the newer agent-browser offers)
+- **Private namespace.** Hallpass's browsers run in a random per-install agent-browser namespace (`--namespace`, stored in `config.json`), so a plain `agent-browser --session hp-<name> ...` run by an agent cannot reach a logged-in hallpass browser; it starts its own empty one. Checked live: a namespaced session is absent from a plain `session list`. Browsers started by an older hallpass are closed once, when the namespace is first created (they would otherwise hold their profile folders until they idle out).
+- **Login failures say why.** agent-browser 0.44+ returns a stable code for a refused fill; `fill_error` now explains `read_only` / `disabled` / `not_editable` (typed into nothing, a person may need to finish the step) and `ambiguous` (several matching fields) instead of always blaming an iframe.
+- **`hallpass doctor` shows agent-browser's own warnings and failures** (from `agent-browser doctor --quick --offline`), leaving out checks about things hallpass does not use (its saved states, providers, recording).
+- Page text for agents is cut by agent-browser itself at 120 000 characters (`AGENT_BROWSER_MAX_OUTPUT`, unless you set one); hallpass still cuts at 40 000 afterwards. Verified that it does not touch JSON results.
+
+Looked at and deliberately not adopted: `--pin-tab` (only for sessions that share one Chrome over `--cdp`; hallpass starts a browser per session), `--action-policy` / `--confirm-actions` (a per-session policy would also gate hallpass's own `eval`/`fill`/`click` calls and duplicates the command allowlist and click gate), `--restore` (rejected together with `--allowed-domains`; profiles already persist logins), the `scrollintoview` retry stays (0.44's own scroll-and-settle does not change the "covered by" outcomes).
+
 Behaviour of the new agent-browser that you may notice
 - Unknown flags and a missing file for `upload` are now errors (`file_not_found`); hallpass already refused flags outside its allowlist and always passes absolute upload paths.
 - `fill`, `type`, `check`, `select` refuse read-only, disabled or hidden targets with a stable code; a login fill on such a page reports "did not apply" as before.

@@ -7,6 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 
 import { createRequire } from 'node:module';
+import crypto from 'node:crypto';
 import { home } from './paths.mjs';
 
 export const runtimeDir = () => path.join(home(), 'runtime');
@@ -24,6 +25,35 @@ const pin = (p, { human = false } = {}) => { try { fs.writeFileSync(cfgFile(), J
 export const pinnedByHuman = () => readCfg().agentBrowserPinnedBy === 'person';
 /** The path a person pinned (`doctor --repin`) when that file no longer exists, else null. It is kept in config.json, not overwritten by the copy used meanwhile. */
 export const vanishedHumanPin = () => { const c = readCfg(); return c.agentBrowserPinnedBy === 'person' && typeof c.agentBrowser === 'string' && !fs.existsSync(c.agentBrowser) ? c.agentBrowser : null; };
+
+// agent-browser keeps one daemon per session name, reachable by anything that can run `agent-browser --session <name>`. Hallpass runs all of its
+// daemons in a private namespace (agent-browser --namespace: separate daemon sockets and state folders), so a plain `agent-browser --session hp-x ...`
+// typed by an agent opens its own empty browser instead of reaching a logged-in one past hallpass's guards. The name is random, made once per
+// install and kept in config.json (a folder agents are fenced off from). Browsers an older hallpass left running are closed once, on creation.
+const NS_RE = /^hp-[0-9a-f]{16}$/;
+let nsCache;
+export function namespace() {
+  if (nsCache) return nsCache;
+  const stored = readCfg().namespace;
+  if (typeof stored === 'string' && NS_RE.test(stored)) return (nsCache = stored);
+  const fresh = 'hp-' + crypto.randomBytes(8).toString('hex');
+  try { writeCfg({ namespace: fresh }); } catch { /* unwritable home: this process still uses it consistently */ }
+  const now = readCfg().namespace; // another process may have created one a moment earlier: use whichever is stored
+  nsCache = typeof now === 'string' && NS_RE.test(now) ? now : fresh;
+  closeLegacySessions();
+  return nsCache;
+}
+
+// Browsers started by a hallpass from before namespaces are invisible from now on and would keep their profile folders locked until they idle out.
+function closeLegacySessions() {
+  try {
+    const bin = findBinary();
+    const opts = { encoding: 'utf8', timeout: 30_000, windowsHide: true, env: cleanEnv() };
+    const r = spawnSync(bin, ['--json', 'session', 'list'], opts);
+    const names = JSON.parse(r.stdout)?.data?.sessions;
+    for (const s of Array.isArray(names) ? names : []) if (/^hp[-_]/.test(String(s))) spawnSync(bin, ['--session', String(s), '--json', 'close'], opts);
+  } catch { /* nothing to clean, or agent-browser is not installed yet */ }
+}
 
 // The agent-browser release line this version of hallpass was developed and tested against. Newer lines may change CLI output.
 export const TESTED_AGENT_BROWSER = '0.45';
@@ -183,7 +213,7 @@ export class Browser {
   }
 
   _flags(json = true) {
-    const f = ['--session', abSession(this.session)];
+    const f = ['--namespace', namespace(), '--session', abSession(this.session)];
     // a locked session (--allowed-domains) is a fresh temporary browser: agent-browser rejects the flag together with a profile (see lock.mjs)
     if (!this.allowedDomains?.length) f.push('--profile', this.profile);
     if (json) f.push('--json');
@@ -207,7 +237,7 @@ export class Browser {
     const fe = fs.openSync(path.join(dir, 'err'), 'w');
     let r;
     try {
-      r = spawnSync(findBinary(), [...(bare ? ['--json'] : this._flags(wantJson)), ...args], {
+      r = spawnSync(findBinary(), [...(bare ? ['--json', '--namespace', namespace()] : this._flags(wantJson)), ...args], {
         input, timeout, windowsHide: false, stdio: [input === undefined ? 'ignore' : 'pipe', fo, fe],
         env: { AGENT_BROWSER_IDLE_TIMEOUT_MS: '7200000', ...this._launchEnv(), ...cleanEnv(), AGENT_BROWSER_HEADED: this.headed ? 'true' : 'false', ...extraEnv },
       });
@@ -228,7 +258,7 @@ export class Browser {
   // Plain-text pass-through for an agent's own commands (used by the MCP server).
   // Page output is wrapped in boundary markers so injected page text is clearly delimited from tool output.
   text(args, { timeout = 60_000, boundaries = true } = {}) {
-    const r = this.run(args, { timeout, json: false, env: boundaries ? { AGENT_BROWSER_CONTENT_BOUNDARIES: 'true' } : {} });
+    const r = this.run(args, { timeout, json: false, env: { ...(boundaries ? { AGENT_BROWSER_CONTENT_BOUNDARIES: 'true' } : {}), ...(process.env.AGENT_BROWSER_MAX_OUTPUT ? {} : { AGENT_BROWSER_MAX_OUTPUT: '120000' }) } });
     return { ok: r.ok, stdout: r.stdout, stderr: r.stderr, error: r.error };
   }
 
