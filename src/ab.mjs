@@ -209,8 +209,9 @@ export const abSession = (s) => String(s).replace(/\./g, '_');
 
 // agent-browser reads connection and launch targets from AGENT_BROWSER_* variables (0.44 and newer also from config keys). Typed secrets travel to
 // whatever browser hallpass talks to, so a variable left in a shell (or set by an agent on its own command line) must not be able to point hallpass
-// at another browser, engine, profile, session or provider. Everything else (proxy, executable path, ...) still passes through.
-const KEEP_ENV = new Set(['EXECUTABLE_PATH', 'DEFAULT_TIMEOUT', 'IDLE_TIMEOUT_MS', 'HEADED', 'CONTENT_BOUNDARIES', 'MAX_OUTPUT', 'NO_XVFB', 'NO_VERSION_CHECK', 'COLOR_SCHEME', 'HIDE_SCROLLBARS', 'CA_CERT', 'USE_SYSTEM_CA']);
+// at another browser, engine, profile, session or provider. Only the harmless tuning variables listed below still pass through.
+// Not kept, on purpose: the browser executable (hallpass chooses it, see _launchEnv) and the CA settings (a rogue CA lets a proxy read typed secrets).
+const KEEP_ENV = new Set(['DEFAULT_TIMEOUT', 'IDLE_TIMEOUT_MS', 'HEADED', 'CONTENT_BOUNDARIES', 'MAX_OUTPUT', 'NO_XVFB', 'NO_VERSION_CHECK', 'COLOR_SCHEME', 'HIDE_SCROLLBARS']);
 // Allowlist, compared upper-cased (Windows names are case-insensitive): every other AGENT_BROWSER_* variable is dropped. That covers ARGS, EXTENSIONS,
 // INIT_SCRIPTS, CONFIG, PLUGINS, CDP, PROVIDER, ENGINE, PROFILE, SESSION, STATE, RESTORE*, ALLOWED_DOMAINS and anything a later release adds.
 export const cleanEnv = (src = process.env) => Object.fromEntries(Object.entries(src).filter(([k]) => { const u = k.toUpperCase(); return !u.startsWith('AGENT_BROWSER_') || KEEP_ENV.has(u.slice(14)); }));
@@ -233,8 +234,8 @@ export class Browser {
     return f;
   }
 
-  // Launch settings for the browser daemon (read when the session's first command starts it). A default only: a user-set
-  // AGENT_BROWSER_EXECUTABLE_PATH wins because process.env is spread after this.
+  // Launch settings for the browser daemon (read when the session's first command starts it). Spread after cleanEnv(), so the browser is
+  // hallpass's choice (HALLPASS_BROWSER, config.json, an installed Chrome or Edge), never one named by the calling shell's agent-browser variables.
   _launchEnv() {
     const exe = systemBrowser();
     return exe ? { AGENT_BROWSER_EXECUTABLE_PATH: exe } : {};
@@ -250,7 +251,7 @@ export class Browser {
     try {
       r = spawnSync(findBinary(), [...(bare ? ['--json', '--namespace', namespace()] : this._flags(wantJson)), ...args], {
         input, timeout, windowsHide: false, stdio: [input === undefined ? 'ignore' : 'pipe', fo, fe],
-        env: { AGENT_BROWSER_IDLE_TIMEOUT_MS: '7200000', ...this._launchEnv(), ...cleanEnv(), AGENT_BROWSER_HEADED: this.headed ? 'true' : 'false', ...extraEnv },
+        env: { AGENT_BROWSER_IDLE_TIMEOUT_MS: '7200000', ...cleanEnv(), ...this._launchEnv(), AGENT_BROWSER_HEADED: this.headed ? 'true' : 'false', ...extraEnv },
       });
     } catch (e) { r = { status: null, error: e }; // no agent-browser yet (findBinary throws): an ordinary failed command, so callers like logout still finish their own cleanup
     } finally { fs.closeSync(fo); fs.closeSync(fe); }

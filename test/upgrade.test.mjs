@@ -17,7 +17,8 @@ test('environment: variables that choose a browser, engine, profile, session or 
     AGENT_BROWSER_PROVIDER: 'browserless', AGENT_BROWSER_ENGINE: 'firefox', AGENT_BROWSER_PROFILE: '/x', AGENT_BROWSER_SESSION: 's', AGENT_BROWSER_STATE: 'f',
     AGENT_BROWSER_ALLOWED_DOMAINS: 'a.com', AGENT_BROWSER_RESTORE: 'k', AGENT_BROWSER_RESTORE_SAVE: '1', AGENT_BROWSER_ARGS: '--remote-debugging-port=1', AGENT_BROWSER_EXTENSIONS: 'x', agent_browser_cdp: 'ws://evil', AGENT_BROWSER_CONFIG: 'c' };
   const clean = cleanEnv(dirty);
-  assert.deepEqual(Object.keys(clean).sort(), ['AGENT_BROWSER_EXECUTABLE_PATH', 'HOME', 'PATH']);
+  assert.deepEqual(Object.keys(clean).sort(), ['HOME', 'PATH']);
+  assert.deepEqual(Object.keys(cleanEnv({ AGENT_BROWSER_CA_CERT: 'x', AGENT_BROWSER_USE_SYSTEM_CA: '1', AGENT_BROWSER_HEADED: 'true' })), ['AGENT_BROWSER_HEADED'], 'CA settings are dropped too');
 });
 
 test('version floor: the tested line is 0.45, but 0.41 to 0.44 are only "older", not refused', () => {

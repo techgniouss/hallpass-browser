@@ -19,6 +19,7 @@ Fixed (found by the upgrade review, same on 0.41 unless noted)
 - **`--lock-navigation` works again.** agent-browser refuses `--allowed-domains` together with `--profile`, which hallpass always passed, so every locked login failed with `browser_error` (also on 0.41.2). A locked login now runs in a fresh temporary browser with no profile folder (nothing persists after it closes), and every later command for it (`do`, MCP, status, logout) is built the same way so it is not relaunched. New e2e test: a normal locked login works, later commands keep the lock, navigating outside is refused.
 - `open --new-tab` (and `--new-tab` on anything but `click`/`find`) is refused with a pointer to `tab new <url>`; agent-browser 0.44+ rejects it.
 - A pin a person made with `doctor --repin` is no longer overwritten when its file goes missing; hallpass uses its own copy meanwhile and `doctor` says to re-pin.
+- The browser executable and CA settings from the calling shell (`AGENT_BROWSER_EXECUTABLE_PATH`, `CA_CERT`, `USE_SYSTEM_CA`) are no longer passed on: a shell variable could name a fake browser (or add a rogue CA) that then sees typed secrets. The browser is hallpass's choice (`HALLPASS_BROWSER`, `config.json` `browser`, an installed Chrome or Edge).
 - The `AGENT_BROWSER_*` filter is now an allowlist compared case-insensitively (Windows names are case-insensitive): `ARGS`, `EXTENSIONS`, `INIT_SCRIPTS`, `CONFIG`, `PLUGINS` and every other variable not listed in `src/ab.mjs` is dropped.
 
 Supply chain (Socket score)
