@@ -1,0 +1,39 @@
+name: npm download analytics
+on:
+  schedule:
+    - cron: '17 7 * * *'
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/download-analytics.yml'
+      - 'scripts/download-analytics.mjs'
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: npm-download-badges
+  cancel-in-progress: false
+jobs:
+  collect:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: 22
+      - name: Collect and publish analytics only
+        shell: bash
+        run: |
+          set -euo pipefail
+          git fetch --no-tags origin refs/heads/npm-download-badges:refs/remotes/origin/npm-download-badges
+          analytics_dir="$(mktemp -d)"
+          git worktree add --detach "$analytics_dir" origin/npm-download-badges
+          (cd "$analytics_dir" && node "$GITHUB_WORKSPACE/scripts/download-analytics.mjs")
+          git -C "$analytics_dir" add -- docs/analytics
+          if git -C "$analytics_dir" diff --cached --quiet; then exit 0; fi
+          git -C "$analytics_dir" config user.name 'github-actions[bot]'
+          git -C "$analytics_dir" config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git -C "$analytics_dir" commit -m 'chore: refresh npm analytics'
+          git -C "$analytics_dir" push origin HEAD:refs/heads/npm-download-badges
