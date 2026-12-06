@@ -32,7 +32,7 @@ jobs:
           git worktree add --detach "$badge_dir" origin/npm-download-badges
           # Run trusted main-branch code with the last published badges as its working directory.
           (cd "$badge_dir" && node "$GITHUB_WORKSPACE/scripts/update-download-badges.mjs")
-          git -C "$badge_dir" add -- docs/badges/weekly.svg docs/badges/monthly.svg
+          git -C "$badge_dir" add -- docs/badges/weekly.svg docs/badges/monthly.svg docs/badges/yearly.svg
           if git -C "$badge_dir" diff --cached --quiet; then exit 0; fi
           git -C "$badge_dir" config user.name 'github-actions[bot]'
           git -C "$badge_dir" config user.email '41898282+github-actions[bot]@users.noreply.github.com'

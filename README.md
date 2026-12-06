@@ -11,6 +11,7 @@ Reuse authenticated sessions, optionally automate logins with an encrypted crede
 [![npm](https://img.shields.io/npm/v/hallpass-browser?color=cb3837&logo=npm)](https://www.npmjs.com/package/hallpass-browser)
 [![Weekly npm downloads](https://raw.githubusercontent.com/techgniouss/hallpass-browser/npm-download-badges/docs/badges/weekly.svg)](https://www.npmjs.com/package/hallpass-browser)
 [![Monthly npm downloads](https://raw.githubusercontent.com/techgniouss/hallpass-browser/npm-download-badges/docs/badges/monthly.svg)](https://www.npmjs.com/package/hallpass-browser)
+[![Yearly npm downloads](https://raw.githubusercontent.com/techgniouss/hallpass-browser/npm-download-badges/docs/badges/yearly.svg)](https://www.npmjs.com/package/hallpass-browser)
 [![CI](https://github.com/techgniouss/hallpass-browser/actions/workflows/ci.yml/badge.svg)](https://github.com/techgniouss/hallpass-browser/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 [![Node](https://img.shields.io/node/v/hallpass-browser?logo=node.js&logoColor=white)](package.json)

@@ -15,6 +15,8 @@ test('accepts the original formatted Shields download counts, including zero', (
     assert.equal(validBadge(svg('downloads: ' + value + '/week'), 'week'), true);
   }
   assert.equal(validBadge(svg('downloads: 1.6k/month'), 'month'), true);
+  assert.equal(validBadge(svg('downloads: 2.5k/year'), 'year'), true);
+  assert.equal(validBadge(svg('downloads: 2.5k/month'), 'year'), false);
 });
 
 test('rejects errors, wrong intervals, active content and invalid SVG', () => {
@@ -39,10 +41,12 @@ test('keeps cached badge on failure and updates the other badge independently', 
   try {
     const previous = svg('downloads: 570/week');
     const monthly = svg('downloads: 2k/month');
+    const yearly = svg('downloads: 5k/year');
     await writeFile(join(folder, 'weekly.svg'), previous);
-    await refreshBadges({ folder, pause, fetcher: async url => url.includes('/dw/') ? response(svg('downloads: rate limited')) : response(monthly) });
+    await refreshBadges({ folder, pause, fetcher: async url => url.includes('/dw/') ? response(svg('downloads: rate limited')) : response(url.includes('/dy/') ? yearly : monthly) });
     assert.equal(await readFile(join(folder, 'weekly.svg'), 'utf8'), previous);
     assert.equal(await readFile(join(folder, 'monthly.svg'), 'utf8'), monthly);
+    assert.equal(await readFile(join(folder, 'yearly.svg'), 'utf8'), yearly);
   } finally { await rm(folder, { recursive: true, force: true }); }
 });
 
