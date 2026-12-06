@@ -59,8 +59,7 @@
     "test:dialog": "node --test --test-concurrency=1 test/dialog.test.mjs",
     "test:browser": "node --test --test-concurrency=1 test/e2e.test.mjs test/accounts-e2e.test.mjs test/lane-e2e.test.mjs test/mcp.test.mjs test/gate.test.mjs test/upload.test.mjs test/detect.test.mjs",
     "test:all": "npm test && npm run test:browser && npm run test:dialog",
-    "prepublishOnly": "npm test",
-    "postinstall": "node bin/postinstall.mjs"
+    "prepublishOnly": "npm test"
   },
   "repository": {
     "type": "git",
@@ -70,7 +69,7 @@
   "bugs": {
     "url": "https://github.com/techgniouss/hallpass-browser/issues"
   },
-  "dependencies": {
+  "devDependencies": {
     "agent-browser": "~0.45.0"
   }
 }

@@ -75,10 +75,11 @@ No credential was ever given to the agent. The browser profile keeps the session
 
 ## Quick start (about two minutes)
 
-Requirements: **Node 22+**. Nothing else: the browser tooling and Chrome (about 150 MB, once) are fetched automatically.
+Requirements: **Node 22+**. Nothing else: the browser tooling and Chrome (about 150 MB, once) are fetched on first use, or right away with `hallpass setup`. Installing hallpass itself runs no install scripts and pulls in no dependencies.
 
 ```bash
 npm i -g hallpass-browser      # gives you the `hallpass` command
+hallpass setup                 # one time: fetches agent-browser and Chrome (otherwise the first open does it)
 hallpass doctor                # checks Node, the browser tooling, keystore
 hallpass init --yes            # detects your AI tools and installs the instructions
 ```
@@ -90,7 +91,7 @@ Just want to try the MCP server without installing? `npx -y hallpass-browser mcp
 <details>
 <summary><b>Install details, plugin installs, and troubleshooting</b></summary>
 
-Plugin installs (Claude Code, Codex, Gemini) never run `npm`, so the first `hallpass_open` answers `setting_up` while it installs agent-browser and Chrome in the background, and works a minute later. `hallpass setup` does it by hand; `HALLPASS_NO_AUTO_INSTALL=1` turns all of it off. On a bare Linux box Chrome may need system libraries: `agent-browser install --with-deps` (Hallpass never runs apt for you).
+Neither `npm i -g hallpass-browser` nor a plugin install fetches the browser tooling, so until `hallpass setup` has run, the first `hallpass open` (from a terminal) installs it with progress, and the first `hallpass_open` from an agent answers `setting_up` while it installs agent-browser and Chrome in the background, and works a minute later. `hallpass setup` does it by hand; `HALLPASS_NO_AUTO_INSTALL=1` turns all of it off. On a bare Linux box Chrome may need system libraries: `agent-browser install --with-deps` (Hallpass never runs apt for you).
 
 From a clone instead: `npm link` in the repository folder.
 

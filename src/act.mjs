@@ -251,7 +251,7 @@ export function runBrowser({ session, command }, { approver = ask } = {}) {
   }
   if (writesState(command)) audit('browser', { session, verb: command[0], decision: 'allowed' });
   const r = runAction(b, toRun);
-  let body = [r.stdout, r.stderr].filter(Boolean).join('\n').trim() || (r.ok ? 'ok' : 'command failed');
+  let body = [r.stdout, r.stderr, r.error].filter(Boolean).join('\n').trim() || (r.ok ? 'ok' : 'command failed');
   if (body.length > 40_000) body = body.slice(0, 40_000) + '\n[truncated]';
   if (shot && r.ok) body += `\nSaved to ${shot}`;
   return { isError: !r.ok, text: body };

@@ -25,7 +25,7 @@ jobs:
         run: echo "HALLPASS_KEYSTORE=file" >> "$GITHUB_ENV"
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with: { node-version: 22 }
-      - name: Install (agent-browser is a dependency; the postinstall is skipped in CI, so fetch Chrome explicitly)
+      - name: Install (agent-browser is a devDependency used by the tests; fetch Chrome explicitly)
         shell: bash
         run: |
           npm install

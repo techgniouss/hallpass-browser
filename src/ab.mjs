@@ -8,6 +8,7 @@ import path from 'node:path';
 
 import { createRequire } from 'node:module';
 import crypto from 'node:crypto';
+import { fileURLToPath } from 'node:url';
 import { home } from './paths.mjs';
 
 export const runtimeDir = () => path.join(home(), 'runtime');
@@ -19,9 +20,11 @@ export const runtimeDir = () => path.join(home(), 'runtime');
 const cfgFile = () => path.join(home(), 'config.json');
 export const readCfg = () => { try { return JSON.parse(fs.readFileSync(cfgFile(), 'utf8')); } catch { return {}; } };
 /** Merge `patch` into config.json (0600), or with {replace:true} write `patch` as the whole file. Other settings (agentBrowser pin, browser) are kept. */
-export const writeCfg = (patch, { replace = false } = {}) => fs.writeFileSync(cfgFile(), JSON.stringify(replace ? patch : { ...readCfg(), ...patch }), { mode: 0o600 });
+// Written to a temp file and renamed over config.json, so a reader never sees half a file (readCfg would take that for an empty config and the next write would drop the pins).
+const putCfg = (obj) => { const f = cfgFile(), tmp = `${f}.${process.pid}.tmp`; fs.writeFileSync(tmp, JSON.stringify(obj), { mode: 0o600 }); fs.renameSync(tmp, f); };
+export const writeCfg = (patch, { replace = false } = {}) => putCfg(replace ? patch : { ...readCfg(), ...patch });
 const pinned = () => { const p = readCfg().agentBrowser; return typeof p === 'string' && fs.existsSync(p) ? p : null; };
-const pin = (p, { human = false } = {}) => { try { fs.writeFileSync(cfgFile(), JSON.stringify({ ...readCfg(), agentBrowser: p, agentBrowserPinnedBy: human ? 'person' : 'auto' }), { mode: 0o600 }); } catch { /* best effort */ } };
+const pin = (p, { human = false } = {}) => { try { putCfg({ ...readCfg(), agentBrowser: p, agentBrowserPinnedBy: human ? 'person' : 'auto' }); } catch { /* best effort */ } };
 export const pinnedByHuman = () => readCfg().agentBrowserPinnedBy === 'person';
 /** The path a person pinned (`doctor --repin`) when that file no longer exists, else null. It is kept in config.json, not overwritten by the copy used meanwhile. */
 export const vanishedHumanPin = () => { const c = readCfg(); return c.agentBrowserPinnedBy === 'person' && typeof c.agentBrowser === 'string' && !fs.existsSync(c.agentBrowser) ? c.agentBrowser : null; };
@@ -63,7 +66,7 @@ export function findBinary({ repin = false, human = false } = {}) {
   if (!repin) {
     if (binCache) return binCache;
     const p = pinned();
-    // Our own copy (this package's dependency, or ~/.hallpass/runtime) is the one hallpass was tested with and is not steerable
+    // Our own copy (a development checkout's devDependency, or ~/.hallpass/runtime) is the one hallpass was tested with and is not steerable
     // from a shell, so it replaces an older pin to some other install (typically a global agent-browser from before hallpass
     // shipped its own). A pin to anything else stays: choosing a different agent-browser is a human decision (`doctor --repin`).
     const own = ownBinary();
@@ -71,7 +74,7 @@ export function findBinary({ repin = false, human = false } = {}) {
     if (own && p && !pinnedByHuman()) { pin(own); return (binCache = own); }
     if (p) return (binCache = p);
   }
-  const found = resolveFromPath();
+  const found = resolveFromPath({ allowPath: human });
   if (repin || !vanishedHumanPin()) pin(found, { human }); // a person's pin whose file vanished is left for them to re-pin; this run just uses the best copy
   return (binCache = found);
 }
@@ -120,9 +123,14 @@ export function nativeIn(pkgDir) {
   return null;
 }
 
-/** Hallpass's own agent-browser: the package dependency, else the copy installed under ~/.hallpass/runtime. Never PATH. */
+/** Hallpass's own agent-browser: a copy inside hallpass's own package folder (a development checkout's devDependency), else the copy installed under
+ *  ~/.hallpass/runtime. Never PATH, and never a copy found in some parent folder's node_modules (Node would resolve those too; they are not ours). */
 export function ownBinary() {
-  try { const own = nativeIn(path.dirname(createRequire(import.meta.url).resolve('agent-browser/package.json'))); if (own) return own; } catch { /* not a dependency here */ }
+  try {
+    const pkgDir = path.dirname(createRequire(import.meta.url).resolve('agent-browser/package.json'));
+    const mine = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..') + path.sep;
+    if (path.resolve(pkgDir).toLowerCase().startsWith(mine.toLowerCase())) { const own = nativeIn(pkgDir); if (own) return own; }
+  } catch { /* not installed beside hallpass */ }
   return nativeIn(path.join(runtimeDir(), 'node_modules', 'agent-browser'));
 }
 
@@ -137,11 +145,14 @@ export function versionOf(bin) {
 export const MIN_AGENT_BROWSER = '0.41';
 export const olderThanTested = (v, line = TESTED_AGENT_BROWSER) => { const a = String(v || '').split('.').map(Number), b = line.split('.').map(Number); return a.length >= 2 && !a.some(Number.isNaN) && (a[0] < b[0] || (a[0] === b[0] && a[1] < b[1])); };
 
-// Where agent-browser may come from, in trust order. Our own dependency and our own runtime folder come BEFORE anything an
+// Where agent-browser may come from, in trust order. Our own copy (a development checkout's devDependency) and our own runtime folder come BEFORE anything an
 // environment variable or PATH could steer; the result is then pinned (see above).
-function resolveFromPath() {
+// PATH and the global npm folder are looked at ONLY for a person (`doctor --repin`): a shell an agent controls could put a fake agent-browser first on PATH and
+// have it pinned, and typed secrets go to whatever is pinned. Everything else uses our own copy; when there is none, `hallpass setup` installs one.
+function resolveFromPath({ allowPath = false } = {}) {
   const own = ownBinary();
   if (own) return (binCache = own);
+  if (!allowPath) throw new Error('agent-browser not found. Run: hallpass setup');
   for (const d of (process.env.PATH || '').split(path.delimiter)) {
     for (const n of ['agent-browser.cmd', 'agent-browser.exe', 'agent-browser']) {
       const p = path.join(d, n);
@@ -158,7 +169,7 @@ function resolveFromPath() {
     const native = nativeIn(path.join(root, 'agent-browser'));
     if (native) return (binCache = native);
   } catch { /* fall through */ }
-  throw new Error('agent-browser not found. Run: hallpass setup   (or: npm i -g agent-browser@~' + TESTED_AGENT_BROWSER + '.0 && agent-browser install)');
+  throw new Error('agent-browser not found. Run: hallpass setup   (or: npm i -g agent-browser@~' + TESTED_AGENT_BROWSER + '.0 && agent-browser install && hallpass doctor --repin)');
 }
 
 // Google refuses sign-in ("Couldn't sign you in / This browser or app may not be secure") in Chrome for Testing, the build
@@ -241,6 +252,7 @@ export class Browser {
         input, timeout, windowsHide: false, stdio: [input === undefined ? 'ignore' : 'pipe', fo, fe],
         env: { AGENT_BROWSER_IDLE_TIMEOUT_MS: '7200000', ...this._launchEnv(), ...cleanEnv(), AGENT_BROWSER_HEADED: this.headed ? 'true' : 'false', ...extraEnv },
       });
+    } catch (e) { r = { status: null, error: e }; // no agent-browser yet (findBinary throws): an ordinary failed command, so callers like logout still finish their own cleanup
     } finally { fs.closeSync(fo); fs.closeSync(fe); }
     const read = (f) => { try { return fs.readFileSync(path.join(dir, f), 'utf8'); } catch { return ''; } };
     const stdout = read('out'), stderr = read('err');
