@@ -172,6 +172,13 @@ function resolveFromPath({ allowPath = false } = {}) {
   throw new Error('agent-browser not found. Run: hallpass setup   (or: npm i -g agent-browser@~' + TESTED_AGENT_BROWSER + '.0 && agent-browser install && hallpass doctor --repin)');
 }
 
+// Where Windows installs browsers. Not read from PROGRAMFILES / LOCALAPPDATA when the usual folders exist: a shell could point those at a fake chrome.exe.
+// os.userInfo() asks the OS for the profile folder; os.homedir() would trust USERPROFILE.
+function windowsInstallDirs() {
+  const system = fs.existsSync('C:\\Program Files') ? ['C:\\Program Files', 'C:\\Program Files (x86)'] : [process.env.PROGRAMFILES, process.env['PROGRAMFILES(X86)']];
+  return [...system, path.join(os.userInfo().homedir, 'AppData', 'Local')].filter(Boolean);
+}
+
 // Google refuses sign-in ("Couldn't sign you in / This browser or app may not be secure") in Chrome for Testing, the build
 // agent-browser downloads. A person's own installed Chrome or Edge is accepted, so prefer it.
 // config.json "browser": "edge" | "chrome" | "/path/to/browser" (a person's file) may name any executable. The HALLPASS_BROWSER variable may only pick among
@@ -180,7 +187,7 @@ function resolveFromPath({ allowPath = false } = {}) {
 export function systemBrowser() {
   const cfgBrowser = readCfg().browser;
   const want = process.env.HALLPASS_BROWSER || '';
-  const pf = [process.env.PROGRAMFILES, process.env['PROGRAMFILES(X86)'], process.env.LOCALAPPDATA].filter(Boolean);
+  const pf = process.platform === 'win32' ? windowsInstallDirs() : [];
   const cands = {
     win32: pf.flatMap((d) => [path.join(d, 'Google', 'Chrome', 'Application', 'chrome.exe'), path.join(d, 'Microsoft', 'Edge', 'Application', 'msedge.exe')]),
     darwin: ['/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', '/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge'],

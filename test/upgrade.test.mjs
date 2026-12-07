@@ -1,6 +1,9 @@
 // Guards added while reviewing the agent-browser 0.45 upgrade (see CHANGELOG 1.9.0).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 
 const { guardBrowser } = await import('../src/act.mjs');
 const { fillErrorDetail } = await import('../src/login.mjs');
@@ -22,6 +25,26 @@ test('HALLPASS_BROWSER cannot name an arbitrary executable', async () => {
     assert.equal(systemBrowser(), null, 'a path to nothing still means: no system browser');
   } finally {
     if (before === undefined) delete process.env.HALLPASS_BROWSER; else process.env.HALLPASS_BROWSER = before;
+  }
+});
+
+test('Windows: PROGRAMFILES and LOCALAPPDATA cannot point the browser lookup at a fake', { skip: process.platform !== 'win32' && 'Windows only' }, async () => {
+  const { systemBrowser } = await import('../src/ab.mjs');
+  const fake = fs.mkdtempSync(path.join(os.tmpdir(), 'hp-fake-pf-'));
+  const exe = path.join(fake, 'Google', 'Chrome', 'Application', 'chrome.exe');
+  fs.mkdirSync(path.dirname(exe), { recursive: true });
+  fs.writeFileSync(exe, '');
+  const names = ['PROGRAMFILES', 'PROGRAMFILES(X86)', 'LOCALAPPDATA', 'USERPROFILE', 'HALLPASS_BROWSER'];
+  const before = names.map((n) => process.env[n]);
+  try {
+    for (const n of names) process.env[n] = fake;
+    process.env.HALLPASS_BROWSER = exe;
+    assert.notEqual(systemBrowser(), exe);
+    delete process.env.HALLPASS_BROWSER;
+    assert.notEqual(systemBrowser(), exe);
+  } finally {
+    names.forEach((n, i) => { if (before[i] === undefined) delete process.env[n]; else process.env[n] = before[i]; });
+    fs.rmSync(fake, { recursive: true, force: true });
   }
 });
 
