@@ -231,7 +231,7 @@ Hallpass tells you when a newer version is published, and lets you decide.
 | use a stored login (typed for it; never shown), name an unnamed saved login the user told it to | read a password back, **loosen the access level** (`access trusted` / `full`) |
 | turn dialogs back on (`hallpass access ask`) | |
 
-Housekeeping: `hallpass sessions`, `hallpass prune --older-than 30d`, `hallpass init`, `hallpass doctor`. Containers/CI without an OS keyring can opt in to `HALLPASS_KEYSTORE=file` (weaker: protects only against other OS users). Cloud browsers work through agent-browser's own `AGENT_BROWSER_PROVIDER` setting; credentials are still resolved locally.
+Housekeeping: `hallpass sessions`, `hallpass prune --older-than 30d`, `hallpass init`, `hallpass doctor`. Containers/CI without an OS keyring can opt in to `HALLPASS_KEYSTORE=file` (weaker: protects only against other OS users). Cloud browsers (untested here): put `"provider": "<agent-browser provider name>"` in `~/.hallpass/config.json` and set that provider's own API key variable; credentials are still resolved locally, but are typed into the remote browser. The `AGENT_BROWSER_PROVIDER` variable is no longer read. To use a browser other than the installed Chrome or Edge, set `"browser": "<path>"` in the same file (`HALLPASS_BROWSER` only picks `chrome` or `edge`).
 
 ### Settings reference
 

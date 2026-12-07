@@ -173,19 +173,29 @@ function resolveFromPath({ allowPath = false } = {}) {
 }
 
 // Google refuses sign-in ("Couldn't sign you in / This browser or app may not be secure") in Chrome for Testing, the build
-// agent-browser downloads. A person's own installed Chrome or Edge is accepted, so prefer it. HALLPASS_BROWSER=<path> forces one.
-// Also supports config.json "browser": "edge" | "chrome" | "/path/to/browser".
+// agent-browser downloads. A person's own installed Chrome or Edge is accepted, so prefer it.
+// config.json "browser": "edge" | "chrome" | "/path/to/browser" (a person's file) may name any executable. The HALLPASS_BROWSER variable may only pick among
+// the installed Chrome and Edge ("edge", "chrome" or one of their paths): a shell an agent controls must not be able to name a fake browser that then sees
+// typed secrets. A value that points at nothing means "no system browser" (agent-browser's own Chrome is used).
 export function systemBrowser() {
   const cfgBrowser = readCfg().browser;
-  const env = process.env.HALLPASS_BROWSER || (cfgBrowser && fs.existsSync(cfgBrowser) ? cfgBrowser : null);
-  if (env) return fs.existsSync(env) ? env : null;
+  const want = process.env.HALLPASS_BROWSER || '';
   const pf = [process.env.PROGRAMFILES, process.env['PROGRAMFILES(X86)'], process.env.LOCALAPPDATA].filter(Boolean);
   const cands = {
     win32: pf.flatMap((d) => [path.join(d, 'Google', 'Chrome', 'Application', 'chrome.exe'), path.join(d, 'Microsoft', 'Edge', 'Application', 'msedge.exe')]),
     darwin: ['/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', '/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge'],
     linux: ['/usr/bin/google-chrome', '/usr/bin/google-chrome-stable', '/usr/bin/microsoft-edge', '/usr/bin/microsoft-edge-stable'],
   }[process.platform] || [];
-  const preferEdge = /edge/i.test(process.env.HALLPASS_BROWSER || cfgBrowser || '');
+  const isWord = /^(chrome|edge)$/i.test(want);
+  if (want && !isWord) {
+    const same = (p) => (process.platform === 'win32' ? path.resolve(p).toLowerCase() === path.resolve(want).toLowerCase() : path.resolve(p) === path.resolve(want));
+    const listed = cands.find(same);
+    if (listed) return fs.existsSync(listed) ? listed : null;
+    if (!fs.existsSync(want)) return null;
+    process.stderr.write('hallpass: HALLPASS_BROWSER names a browser other than the installed Chrome or Edge and is ignored; set "browser" in config.json instead\n');
+  }
+  if (!isWord && cfgBrowser && fs.existsSync(cfgBrowser)) return cfgBrowser;
+  const preferEdge = /edge/i.test(isWord ? want : cfgBrowser || '');
   const rank = (p) => (preferEdge ? (/edge/i.test(p) ? 0 : 1) : (/edge/i.test(p) ? 1 : 0));
   return cands.filter((p) => fs.existsSync(p)).sort((a, b) => rank(a) - rank(b))[0] || null;
 }
@@ -237,6 +247,9 @@ export class Browser {
   // Launch settings for the browser daemon (read when the session's first command starts it). Spread after cleanEnv(), so the browser is
   // hallpass's choice (HALLPASS_BROWSER, config.json, an installed Chrome or Edge), never one named by the calling shell's agent-browser variables.
   _launchEnv() {
+    // a cloud browser is a person's choice: config.json "provider" (agent-browser's provider name), never a variable from the calling shell
+    const { provider } = readCfg();
+    if (typeof provider === 'string' && /^[a-z0-9-]+$/.test(provider)) return { AGENT_BROWSER_PROVIDER: provider };
     const exe = systemBrowser();
     return exe ? { AGENT_BROWSER_EXECUTABLE_PATH: exe } : {};
   }

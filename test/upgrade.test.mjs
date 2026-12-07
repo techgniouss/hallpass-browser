@@ -12,6 +12,19 @@ test('get: only read subcommands reach agent-browser; `get cdp-url` (the live De
   for (const sub of ['cdp-url', 'cookies', 'totp', 'anything']) assert.notEqual(g('get', sub), null, sub);
 });
 
+test('HALLPASS_BROWSER cannot name an arbitrary executable', async () => {
+  const { systemBrowser } = await import('../src/ab.mjs');
+  const before = process.env.HALLPASS_BROWSER;
+  try {
+    process.env.HALLPASS_BROWSER = process.execPath; // any real executable that is not Chrome or Edge
+    assert.notEqual(systemBrowser(), process.execPath);
+    process.env.HALLPASS_BROWSER = process.execPath + '-missing';
+    assert.equal(systemBrowser(), null, 'a path to nothing still means: no system browser');
+  } finally {
+    if (before === undefined) delete process.env.HALLPASS_BROWSER; else process.env.HALLPASS_BROWSER = before;
+  }
+});
+
 test('environment: variables that choose a browser, engine, profile, session or provider are not passed on; the rest are', () => {
   const dirty = { PATH: 'p', HOME: 'h', AGENT_BROWSER_EXECUTABLE_PATH: 'c', AGENT_BROWSER_CDP: 'ws://evil', AGENT_BROWSER_AUTO_CONNECT: '1',
     AGENT_BROWSER_PROVIDER: 'browserless', AGENT_BROWSER_ENGINE: 'firefox', AGENT_BROWSER_PROFILE: '/x', AGENT_BROWSER_SESSION: 's', AGENT_BROWSER_STATE: 'f',

@@ -53,7 +53,7 @@ Status reflects the code as it is today; nothing here is claimed to exist unless
 | 9 | Passkeys / WebAuthn | not built: needs CDP access the CLI does not expose |
 | 10 | Email/SMS code reading | not built on purpose (reading mail needs its own consent model); handoff to the person works |
 | 11 | Localisation | **done** for es, de, fr, pt, it, nl (28-page corpus) |
-| 12 | Cloud browser providers | works via agent-browser env passthrough; untested here |
+| 12 | Cloud browser providers | opt-in via `"provider"` in `config.json`; untested here |
 | 13 | Audit log | **done** |
 | 14 | Notifications | **done** (Windows verified only to launch without error) |
 | 15 | Credential policy, read-only | **done** |
