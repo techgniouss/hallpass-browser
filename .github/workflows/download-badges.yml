@@ -1,0 +1,40 @@
+name: npm download badges
+on:
+  schedule:
+    - cron: '37 5 * * *'
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/download-badges.yml'
+      - 'scripts/update-download-badges.mjs'
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: npm-download-badges
+  cancel-in-progress: false
+jobs:
+  refresh:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: 22
+      - name: Generate and publish badges on dedicated branch
+        shell: bash
+        run: |
+          set -euo pipefail
+          git fetch --no-tags origin refs/heads/npm-download-badges:refs/remotes/origin/npm-download-badges
+          badge_dir="$(mktemp -d)"
+          git worktree add --detach "$badge_dir" origin/npm-download-badges
+          # Run trusted main-branch code with the last published badges as its working directory.
+          (cd "$badge_dir" && node "$GITHUB_WORKSPACE/scripts/update-download-badges.mjs")
+          git -C "$badge_dir" add -- docs/badges/weekly.svg docs/badges/monthly.svg docs/badges/yearly.svg
+          if git -C "$badge_dir" diff --cached --quiet; then exit 0; fi
+          git -C "$badge_dir" config user.name 'github-actions[bot]'
+          git -C "$badge_dir" config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git -C "$badge_dir" commit -m 'chore: refresh npm download badges'
+          git -C "$badge_dir" push origin HEAD:refs/heads/npm-download-badges
