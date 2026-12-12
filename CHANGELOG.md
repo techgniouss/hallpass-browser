@@ -1,5 +1,52 @@
 # Changelog
 
+## 1.9.0 (agent-browser 0.45)
+
+Changed
+- **agent-browser moves from the 0.41 line to 0.45** (`~0.45.0`). Checked on the real 0.45.0 binary: every command hallpass sends (`open`, `get url/text/attr`, `snapshot`, `eval --stdin`, `batch --bail`, `fill`, `click`, `press`, `upload`, `screenshot`, `session list`, `close`, `doctor --quick --offline`) answers with the same JSON shape as 0.41.2, including a typed value that starts with `-` through `batch`. All unit tests (131) and all real-Chrome suites (94: e2e, accounts, lanes, MCP, gate, upload, detect) pass on it.
+- **The native binary now lives in a per-platform npm package** (`@agent-browser/cli-<os>-<arch>`, installed beside agent-browser since 0.43) instead of the package's own `bin/`. Hallpass looks there first, then in the old `bin/` layout, so an older copy that is still installed keeps working. A zero-byte leftover from a failed download is never picked. Without this change the upgrade would have reported "agent-browser not found".
+- **Node 22 or newer** (was 20): agent-browser 0.45 requires it, and CI has only ever run Node 22. `hallpass doctor` checks for 22.
+- The first-run install into `~/.hallpass/runtime` asks for `~0.45.0` (it asked for `~<line>.1`, which no 0.45 release satisfies), and an auto-installed copy there older than the tested line is replaced by `hallpass setup` (run it yourself, or the first `open` does it). The install is checked afterwards: a copy that does not run, or is older than 0.41, is an error instead of a silent "ready".
+- **Older agent-browser keeps working:** 0.41 to 0.44 are reported by `hallpass doctor` as older than the tested line but are not refused. Only below 0.41 is refused (as the old floor was). A pinned file that does not answer `--version` (for example npm's `.bin` shim on Windows when the platform package was skipped) is no longer pinned, and `hallpass setup` repairs it. The "install by hand" advice now names `agent-browser@~0.45.0` instead of an untested latest.
+
+Fixed (found by the upgrade review, same on 0.41 unless noted)
+- **Login no longer fails on a readonly prefilled field.** agent-browser 0.44 refuses to fill a readonly input (0.41 silently overwrote it), so a password step that shows the account email in a readonly box stopped the whole batch and the password was never typed. The page probe now skips readonly inputs when looking for the username or one-time-code field.
+- **The reason a login fill failed is reported.** The batch result carried the failure only per command, so the note read "did not apply: " with nothing after it; it now carries agent-browser's code and message.
+- **`hallpass do ... get cdp-url` / the MCP `get` verb is refused.** `get cdp-url` returned the live DevTools websocket, which lets anyone holding it drive Chrome past the click gate, read-only mode, the password-read guard and upload vetting. Only `get text|html|value|attr|title|url|count|box|styles` are available to an agent.
+- **`AGENT_BROWSER_*` variables that pick a browser, engine, profile, session or provider are no longer passed to agent-browser** (see SECURITY.md); 0.44 and 0.45 read more of them than 0.41 did.
+- dependabot no longer proposes agent-browser minor or major bumps; moving to a new line is a deliberate change with a real-browser run.
+
+- **`--lock-navigation` works again.** agent-browser refuses `--allowed-domains` together with `--profile`, which hallpass always passed, so every locked login failed with `browser_error` (also on 0.41.2). A locked login now runs in a fresh temporary browser with no profile folder (nothing persists after it closes), and every later command for it (`do`, MCP, status, logout) is built the same way so it is not relaunched. New e2e test: a normal locked login works, later commands keep the lock, navigating outside is refused.
+- `open --new-tab` (and `--new-tab` on anything but `click`/`find`) is refused with a pointer to `tab new <url>`; agent-browser 0.44+ rejects it.
+- A pin a person made with `doctor --repin` is no longer overwritten when its file goes missing; hallpass uses its own copy meanwhile and `doctor` says to re-pin.
+- **Changed behaviour:** cloud browsers are now chosen with `"provider"` in `config.json` (`AGENT_BROWSER_PROVIDER` from the shell is dropped), and `HALLPASS_BROWSER` only picks the installed Chrome or Edge; any other executable goes in `config.json` `"browser"`. Both used to let a shell decide which browser receives typed secrets.
+- Windows: `PROGRAMFILES` and `LOCALAPPDATA` no longer decide where the installed Chrome or Edge is looked for, so a shell cannot point the lookup at a fake browser.
+- The browser executable and CA settings from the calling shell (`AGENT_BROWSER_EXECUTABLE_PATH`, `CA_CERT`, `USE_SYSTEM_CA`) are no longer passed on: a shell variable could name a fake browser (or add a rogue CA) that then sees typed secrets. The browser is hallpass's choice (`HALLPASS_BROWSER`, `config.json` `browser`, an installed Chrome or Edge).
+- The `AGENT_BROWSER_*` filter is now an allowlist compared case-insensitively (Windows names are case-insensitive): `ARGS`, `EXTENSIONS`, `INIT_SCRIPTS`, `CONFIG`, `PLUGINS` and every other variable not listed in `src/ab.mjs` is dropped.
+
+Supply chain (Socket score)
+- **No install scripts and no runtime dependencies.** The `postinstall` hook (it ran `hallpass setup`) and its file are removed, and `agent-browser` moves from `dependencies` to `devDependencies` (tests only). `npm i -g hallpass-browser` now installs hallpass alone; agent-browser `~0.45.0` and Chrome are fetched on first use or by `hallpass setup`, into `~/.hallpass/runtime`, with `npm install --ignore-scripts --include=optional` so agent-browser's own install script never runs (its per-platform binary package comes through optional dependencies). Checked: that install gives a working 0.45.0 binary.
+- **No PATH lookup unless a person asks.** Without our own copy, hallpass no longer scans `PATH` or the global npm folder (an agent's shell could have put a fake `agent-browser` first and had it pinned); it says `Run: hallpass setup`. `hallpass doctor --repin` (a person) can still choose one.
+- Smaller: `config.json` is written atomically (a reader never sees half a file and drops the pins); a missing agent-browser is an ordinary failed command (so `logout --wipe` still wipes, and no temp folder leaks); the MCP `browser` tool shows that reason; a first-run install works from a Windows home folder with spaces and says so clearly when npm or the platform package is missing.
+- hallpass's "own" agent-browser is now only a copy inside hallpass's own package folder (a development checkout) or the runtime folder. A copy that Node would find in a parent folder's `node_modules` is no longer trusted as ours (found in a clean-install check: a stray old one there was used and never upgraded).
+- Upgrading: an older hallpass's bundled copy disappears with the upgrade; the first `open`/`login` (or `hallpass setup`) reinstalls into the runtime folder, and `hallpass doctor` says what is missing. If you pinned a binary yourself it is kept.
+
+Added (use what the newer agent-browser offers)
+- **Private namespace.** Hallpass's browsers run in a random per-install agent-browser namespace (`--namespace`, stored in `config.json`), so a plain `agent-browser --session hp-<name> ...` run by an agent cannot reach a logged-in hallpass browser; it starts its own empty one. Checked live: a namespaced session is absent from a plain `session list`. An attempt is made, once, when the namespace is first created, to close browsers started by an older hallpass (best effort: any that survive keep their profile folders locked until they idle out, up to 2 hours).
+- **Login failures say why.** agent-browser 0.44+ returns a stable code for a refused fill; `fill_error` now explains `read_only` / `disabled` / `not_editable` (typed into nothing, a person may need to finish the step) and `ambiguous` (several matching fields) instead of always blaming an iframe.
+- **`hallpass doctor` shows agent-browser's own warnings and failures** (from `agent-browser doctor --quick --offline`), leaving out checks about things hallpass does not use (its saved states, providers, recording).
+- Page text for agents is cut by agent-browser itself at 120 000 characters (`AGENT_BROWSER_MAX_OUTPUT`, unless you set one); hallpass still cuts at 40 000 afterwards. Verified that it does not touch JSON results.
+
+Looked at and deliberately not adopted: `--pin-tab` (only for sessions that share one Chrome over `--cdp`; hallpass starts a browser per session), `--action-policy` / `--confirm-actions` (a per-session policy would also gate hallpass's own `eval`/`fill`/`click` calls and duplicates the command allowlist and click gate), `--restore` (rejected together with `--allowed-domains`; profiles already persist logins), the `scrollintoview` retry stays (0.44's own scroll-and-settle does not change the "covered by" outcomes).
+
+Behaviour of the new agent-browser that you may notice
+- Unknown flags and a missing file for `upload` are now errors (`file_not_found`); hallpass already refused flags outside its allowlist and always passes absolute upload paths.
+- `fill`, `type`, `check`, `select` refuse read-only, disabled or hidden targets with a stable code; a login fill on such a page reports "did not apply" as before.
+- A ref taken before a full page load fails ("no longer loaded") instead of hitting another element; take a new snapshot after navigating.
+- Snapshots carry short `hint="..."` text for controls with no accessible name.
+
+Tests: `test/setup.test.mjs` covers both binary layouts, preference for the new one, empty files and nested installs; the pin and version-line tests moved to 0.45.
+
 ## 1.8.0 (parallel lanes: one login, several browsers at once)
 
 Added

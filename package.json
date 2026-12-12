@@ -1,6 +1,6 @@
 {
   "name": "hallpass-browser",
-  "version": "1.8.0",
+  "version": "1.9.0",
   "description": "Open-source authentication layer for AI browser agents. Reusable sessions, encrypted credentials, human approvals and MCP integration — without putting passwords in agent prompts.",
   "keywords": ["ai-agent","ai-agents","browser","browser-automation","login","authentication","credentials","credential-management","mcp","mcp-server","agent-browser","agent-security","claude-code","codex","gemini","antigravity","human-in-the-loop","developer-tools","security"],
   "license": "MIT",
@@ -12,7 +12,7 @@
     "hallpass": "bin/hallpass.mjs"
   },
   "engines": {
-    "node": ">=20"
+    "node": ">=22"
   },
   "files": [
     "bin",
@@ -36,7 +36,7 @@
     "provenance": true
   },
   "scripts": {
-    "test": "node --test test/unit.test.mjs test/accounts.test.mjs test/access.test.mjs test/update.test.mjs test/audit.test.mjs test/refs.test.mjs test/request.test.mjs test/ops.test.mjs test/trust.test.mjs test/packaging.test.mjs test/setup.test.mjs test/approval-reasons.test.mjs test/grants.test.mjs test/access-note.test.mjs test/fetch.test.mjs test/lane.test.mjs test/download-badges.test.mjs",
+    "test": "node --test test/unit.test.mjs test/upgrade.test.mjs test/accounts.test.mjs test/access.test.mjs test/update.test.mjs test/audit.test.mjs test/refs.test.mjs test/request.test.mjs test/ops.test.mjs test/trust.test.mjs test/packaging.test.mjs test/setup.test.mjs test/approval-reasons.test.mjs test/grants.test.mjs test/access-note.test.mjs test/fetch.test.mjs test/lane.test.mjs test/download-badges.test.mjs",
     "test:e2e": "node --test --test-concurrency=1 test/e2e.test.mjs",
     "test:mcp": "node --test --test-concurrency=1 test/mcp.test.mjs",
     "test:accounts": "node --test --test-concurrency=1 test/accounts-e2e.test.mjs",
@@ -47,8 +47,7 @@
     "test:dialog": "node --test --test-concurrency=1 test/dialog.test.mjs",
     "test:browser": "node --test --test-concurrency=1 test/e2e.test.mjs test/accounts-e2e.test.mjs test/lane-e2e.test.mjs test/mcp.test.mjs test/gate.test.mjs test/upload.test.mjs test/detect.test.mjs",
     "test:all": "npm test && npm run test:browser && npm run test:dialog",
-    "prepublishOnly": "npm test",
-    "postinstall": "node bin/postinstall.mjs"
+    "prepublishOnly": "npm test"
   },
   "repository": {
     "type": "git",
@@ -58,7 +57,7 @@
   "bugs": {
     "url": "https://github.com/techgniouss/hallpass-browser/issues"
   },
-  "dependencies": {
-    "agent-browser": "~0.41.1"
+  "devDependencies": {
+    "agent-browser": "~0.45.0"
   }
 }

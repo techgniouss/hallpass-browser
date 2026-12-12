@@ -8,6 +8,7 @@
 // `upload` (files from disk into a page) is vetted by upload.mjs and approved per batch; HALLPASS_UPLOAD=ask|allow|off.
 import path from 'node:path';
 import { Browser } from './ab.mjs';
+import { lockedDomains } from './lock.mjs';
 import { Redactor } from './redact.mjs';
 import { profilesDir } from './paths.mjs';
 import { ask, resetOutcome, lastOutcome, explainNoApproval, approvalTimeoutSec } from './ui.mjs';
@@ -37,16 +38,22 @@ function payloadStart(command) {
 }
 const payloadArgs = (command) => { const at = payloadStart(command); const idx = new Set(); command.forEach((a, n) => { if (n >= at && !(command[0] === 'find' && a.startsWith('--') && LONG_FLAGS.has(a.split('=')[0]))) idx.add(n); }); return idx; };
 
+// `get cdp-url` returns the live DevTools websocket: whoever holds it drives Chrome directly, past the click gate, read-only mode, the password-read
+// guard and upload vetting. Only the read subcommands are available to an agent.
+const GET_SUBCOMMANDS = new Set(['text', 'html', 'value', 'attr', 'title', 'url', 'count', 'box', 'styles']);
+
 export function guardBrowser({ session, command }) {
   if (!SESSION_RE.test(session || '')) return 'session must be a hallpass session (hp-...) returned by hallpass_open';
   if (!Array.isArray(command) || !command.length || command.length > 24 || command.some((a) => typeof a !== 'string' || a.length > 4000)) return 'command must be a non-empty array of strings';
   if (!ALLOWED.has(command[0])) return `"${command[0]}" is not available through this tool (allowed: ${[...ALLOWED].join(' ')})`;
+  if (command[0] === 'get' && command[1] !== undefined && !GET_SUBCOMMANDS.has(command[1])) return `"get ${command[1].slice(0, 40)}" is not available through this tool (allowed: ${[...GET_SUBCOMMANDS].join(' ')})`;
   if (command[0] === 'activate' && (command.length < 2 || command.length > 3 || (command[2] !== undefined && !ACTIVATE_KEYS.has(command[2])))) return 'usage: activate <@ref|selector> [Enter|Space]';
   const text = payloadArgs(command);
   for (let n = 1; n < command.length; n++) {
     const a = command[n];
     if (text.has(n)) continue;
     if (a.startsWith('--') && !LONG_FLAGS.has(a.split('=')[0])) return `flag ${a.split('=')[0]} is not allowed`;
+    if (a === '--new-tab' && command[0] !== 'click' && command[0] !== 'find') return `--new-tab only works on click. To open a page in a new tab use: tab new <url>`;
     if (/^-[A-Za-z]$/.test(a) && !SHORT_FLAGS.has(a)) return `flag ${a} is not allowed`;
     if (BAD_SCHEME.test(a)) return 'only http(s) URLs are allowed';
   }
@@ -152,12 +159,13 @@ function authorizeUpload(b, session, command, approver) {
 
 // Text to type that starts with "-" must not go through the CLI's own flag parser ("--json" or "--headed" would be eaten as
 // options). JSON over stdin (agent-browser `batch`) carries it literally.
+const stripLifecycle = (r) => { if (!r || typeof r !== 'object' || Array.isArray(r) || !('lifecycle' in r)) return r; const { lifecycle, ...rest } = r; return rest; };
 function execCommand(b, command) {
   const at = payloadStart(command);
   if (command.slice(at).some((a) => a.startsWith('-')) && ['fill', 'type', 'keyboard', 'select', 'find'].includes(command[0])) {
     const r = b.batch([command]);
     const one = r.results[0];
-    return { ok: r.ok, stdout: one?.success ? JSON.stringify(one.result ?? 'ok') : '', stderr: one?.success ? '' : String(one?.error || r.error || 'command failed') };
+    return { ok: r.ok, stdout: one?.success ? JSON.stringify(stripLifecycle(one.result) ?? 'ok') : '', stderr: one?.success ? '' : String(one?.error || r.error || 'command failed') };
   }
   return b.text(command);
 }
@@ -180,7 +188,7 @@ function runAction(b, command) {
   return r;
 }
 
-const browserFor = (session) => new Browser({ session, profile: path.join(profilesDir(), session.slice(3)), redactor: new Redactor() });
+const browserFor = (session) => new Browser({ session, profile: path.join(profilesDir(), session.slice(3)), redactor: new Redactor(), allowedDomains: lockedDomains(session.slice(3)) });
 
 /** Returns { isError, text }. `approver` is injectable for tests only. */
 export function runBrowser({ session, command }, { approver = ask } = {}) {
@@ -243,7 +251,7 @@ export function runBrowser({ session, command }, { approver = ask } = {}) {
   }
   if (writesState(command)) audit('browser', { session, verb: command[0], decision: 'allowed' });
   const r = runAction(b, toRun);
-  let body = [r.stdout, r.stderr].filter(Boolean).join('\n').trim() || (r.ok ? 'ok' : 'command failed');
+  let body = [r.stdout, r.stderr, r.error].filter(Boolean).join('\n').trim() || (r.ok ? 'ok' : 'command failed');
   if (body.length > 40_000) body = body.slice(0, 40_000) + '\n[truncated]';
   if (shot && r.ok) body += `\nSaved to ${shot}`;
   return { isError: !r.ok, text: body };

@@ -9,6 +9,7 @@ import path from 'node:path';
 import readline from 'node:readline';
 import * as vault from './vault.mjs';
 import { Browser } from './ab.mjs';
+import { lockedDomains } from './lock.mjs';
 import { Redactor } from './redact.mjs';
 import { login, openSite, resume, status, logout, nameLogin } from './login.mjs';
 import { startCredentialRequest, describeRequest } from './request.mjs';
@@ -22,7 +23,7 @@ import { fetchPage } from './fetch.mjs';
 export { guardBrowser };
 import { profilesDir } from './paths.mjs';
 
-const VERSION = '1.8.0';
+const VERSION = '1.9.0';
 
 export const INSTRUCTIONS = `hallpass opens websites in a browser you can drive, and handles login safely.
 
@@ -146,7 +147,7 @@ const text = (o, isError = false) => ({ content: [{ type: 'text', text: typeof o
 
 function browserFor(session) {
   const key = session.slice(3);
-  return new Browser({ session, profile: path.join(profilesDir(), key), redactor: new Redactor() });
+  return new Browser({ session, profile: path.join(profilesDir(), key), redactor: new Redactor(), allowedDomains: lockedDomains(key) });
 }
 
 // ---- asking the person, when the client can show a question (MCP elicitation) ----

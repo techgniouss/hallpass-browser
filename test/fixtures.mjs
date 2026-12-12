@@ -86,6 +86,9 @@ export const FIXTURES = [
   { name: 'portuguese-login', path: '/entrar', html: page('Entrar', '<form><label>E-mail<input type="email" name="email"></label><label>Senha<input type="password" name="senha"></label><button type="submit">Entrar</button></form>'),
     expect: { user: true, pass: true, wall: true } },
 
+  { name: 'readonly-email-password-step', path: '/signin/password', html: page('Sign in', '<form><label>Account<input type="email" name="email" value="someone@example.test" readonly></label><label>Password<input type="password" name="password"></label><button type="submit">Sign in</button></form>'),
+    expect: { user: false, pass: true, otp: false, wall: true, submit: 'click' }, note: 'the prefilled readonly email is not a field to type into: agent-browser 0.44+ refuses to fill it, which stopped the whole batch' },
+
   // ---- documented limitation ----
   { name: 'shadow-dom-login-known-gap', path: '/login', html: page('Sign in', '<div id="host"></div><script>const r=document.getElementById("host").attachShadow({mode:"open"});r.innerHTML=\'<input type="email" name="email"><input type="password" name="password"><button>Sign in</button>\';</script>'),
     expect: { pass: false, wall: true }, note: 'inputs inside shadow DOM are not seen (fails safe: the page still counts as a login wall because of its URL/title, so a person is asked)' },

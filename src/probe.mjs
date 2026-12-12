@@ -22,9 +22,9 @@ const USERISH = /user|email|e-mail|mail|login|identifier|phone|usuario|correo|be
 const textish = (i) => i.type === 'email' || (['text', 'tel', 'number', ''].includes(i.type) && !/search|query/.test(meta(i)));
 
 const pass = S.password ? q(S.password)[0] : inputs.find((i) => i.type === 'password');
-const otp = S.otp ? q(S.otp)[0] : inputs.find((i) => i !== pass && textish(i) &&
+const otp = S.otp ? q(S.otp)[0] : inputs.find((i) => i !== pass && !i.readOnly && textish(i) &&
   (i.autocomplete === 'one-time-code' || /otp|totp|one-time|verification|authenticator|2fa|mfa|security.?code|\bcode\b|\bpin\b|c[oó]digo|best[aä]tigung|sicherheitscode|codice|verificatiecode/.test(meta(i))) && !USERISH.test(meta(i)));
-const user = S.username ? q(S.username)[0] : inputs.find((i) => i !== pass && i !== otp && textish(i) &&
+const user = S.username ? q(S.username)[0] : inputs.find((i) => i !== pass && i !== otp && !i.readOnly && textish(i) &&
   (i.type === 'email' || i.autocomplete === 'username' || USERISH.test(meta(i))));
 
 const primary = pass || otp || user;

@@ -33,7 +33,7 @@ Hallpass bridges the authentication gap: sign in yourself once and reuse the ses
 
 ## Quick start
 
-**Requires Node.js 20+.** Browser tooling and Chrome are fetched automatically when needed (approximately 150 MB for Chrome).
+**Requires Node.js 22+.** Browser tooling and Chrome are fetched on first use, or right away with `hallpass setup` (approximately 150 MB for Chrome). Installing Hallpass itself runs no install scripts and pulls in no dependencies.
 
 ```bash
 npm install -g hallpass-browser
@@ -126,7 +126,7 @@ Browser-only chat clients such as ChatGPT and claude.ai are not currently suppor
 <details>
 <summary><b>Install details, plugin installs, and troubleshooting</b></summary>
 
-Plugin installs (Claude Code, Codex, Gemini) never run `npm`, so the first `hallpass_open` answers `setting_up` while it installs agent-browser and Chrome in the background, and works a minute later. `hallpass setup` does it by hand; `HALLPASS_NO_AUTO_INSTALL=1` turns all of it off. On a bare Linux box Chrome may need system libraries: `agent-browser install --with-deps` (Hallpass never runs apt for you).
+Neither `npm i -g hallpass-browser` nor a plugin install fetches the browser tooling, so until `hallpass setup` has run, the first `hallpass open` (from a terminal) installs it with progress, and the first `hallpass_open` from an agent answers `setting_up` while it installs agent-browser and Chrome in the background, and works a minute later. `hallpass setup` does it by hand; `HALLPASS_NO_AUTO_INSTALL=1` turns all of it off. On a bare Linux box Chrome may need system libraries: `agent-browser install --with-deps` (Hallpass never runs apt for you).
 
 From a clone instead: `npm link` in the repository folder.
 
@@ -268,7 +268,7 @@ Hallpass's restrictions apply to its supported interfaces, not arbitrary shell c
 | use a stored login through the supported interface, name an unnamed saved login the user told it to | export stored credentials via a passphrase-encrypted backup, **loosen the access level** (`access trusted` / `full`) |
 | turn dialogs back on (`hallpass access ask`) | |
 
-Housekeeping: `hallpass sessions`, `hallpass prune --older-than 30d`, `hallpass init`, `hallpass doctor`. Containers/CI without an OS keyring can opt in to `HALLPASS_KEYSTORE=file` (weaker: protects only against other OS users). Cloud browsers work through agent-browser's own `AGENT_BROWSER_PROVIDER` setting; credentials are still resolved locally.
+Housekeeping: `hallpass sessions`, `hallpass prune --older-than 30d`, `hallpass init`, `hallpass doctor`. Containers/CI without an OS keyring can opt in to `HALLPASS_KEYSTORE=file` (weaker: protects only against other OS users). Cloud browsers (untested here): put `"provider": "<agent-browser provider name>"` in `~/.hallpass/config.json` and set that provider's own API key variable; credentials are still resolved locally, but are typed into the remote browser. The `AGENT_BROWSER_PROVIDER` variable is no longer read. To use a browser other than the installed Chrome or Edge, set `"browser": "<path>"` in the same file (`HALLPASS_BROWSER` only picks `chrome` or `edge`).
 
 ### Settings reference
 
@@ -321,7 +321,7 @@ Everything runs against local mock sites. The detection corpus is structural re-
 ## Known limits
 
 - **Windows** is the most exercised platform. macOS and Linux pass CI, but CI uses the file keystore there; the real Keychain (macOS) and libsecret (Linux) paths and the zenity/osascript dialogs have not been run by hand.
-- **agent-browser compatibility:** tested against 0.41.x (0.27.x also needs a Chrome older than about 155: its headed window loses the page on newer Chrome). Other releases may change output formats; `hallpass doctor` tells you which version you have.
+- **agent-browser compatibility:** tested against 0.45.x (0.41 to 0.44 still work: `hallpass doctor` notes them and `hallpass setup` moves an auto-installed copy to the tested line; below 0.41 is refused, and 0.27.x also needs a Chrome older than about 155: its headed window loses the page on newer Chrome). Other releases may change output formats; `hallpass doctor` tells you which version you have.
 - Logins inside **iframes or shadow DOM** are not auto-filled (the page still reads as a login wall, so a person is asked). Sites needing extra fields (e.g. AWS IAM account ID) need a site recipe (not built, see [ROADMAP](ROADMAP.md)).
 - **Passkeys/WebAuthn** can be used by *you* in the hand-off window, but Hallpass cannot store or replay them. Reading **email/SMS codes** and a **separate-user broker** are not built.
 - **Access levels remove the pop-ups, which are the main defence against a web page that tries to make the agent click "Delete"**. Use `trusted` with named sites and a time limit rather than `full --forever`. The gate reduces prompt-injection risk for recognized actions but does not stop a hostile process running as you: a shell agent can still call `agent-browser` directly.
