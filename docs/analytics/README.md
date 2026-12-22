@@ -1,23 +1,22 @@
 # Hallpass Browser download analytics
 
-Collected 2026-12-21T16:55:46.811Z · npm data through 2026-12-20 UTC.
+Collected 2026-12-22T15:03:50.983Z · npm data through 2026-12-21 UTC.
 
 | Source | Weekly | Monthly |
 |---|---:|---:|
-| npm aggregate | 168 | 1,308 |
-| npm daily sum (same dates) | 168 | 1,308 |
-| Shields.io (rounded display) | 168/week | 1.3k/month |
+| npm aggregate | 113 | 1,306 |
+| npm daily sum (same dates) | 113 | 1,306 |
+| Shields.io (rounded display) | 113/week | 1.3k/month |
 | Humanloads (estimated installs, not downloads) | ≈ 10 | — |
 
-Lifetime downloads: **2,585** (complete coverage only).
-Observed total: 2,585; missing days: 0.
+Lifetime downloads: **2,587** (complete coverage only).
+Observed total: 2,587; missing days: 0.
 
-Weekly npm window: 2026-12-14–2026-12-20; monthly: 2026-11-21–2026-12-20.
+Weekly npm window: 2026-12-15–2026-12-21; monthly: 2026-11-22–2026-12-21.
 
 ## Last 30 recorded days
 
 ~~~text
-2026-11-21       4  █
 2026-11-22     208  ███████████████████████████
 2026-11-23      22  ███
 2026-11-24      10  █
@@ -47,27 +46,28 @@ Weekly npm window: 2026-12-14–2026-12-20; monthly: 2026-11-21–2026-12-20.
 2026-12-18      19  ██
 2026-12-19       9  █
 2026-12-20       0  
+2026-12-21       2  
 ~~~
 
 ## Versions (npm last-week endpoint)
 
 | Version | Downloads |
 |---|---:|
-| 1.9.0 | 69 |
-| 1.8.0 | 16 |
-| 1.7.0 | 13 |
-| 1.6.2 | 12 |
-| 1.6.3 | 12 |
-| 1.6.0 | 10 |
-| 1.6.1 | 10 |
-| 1.5.0 | 9 |
-| 1.5.1 | 9 |
-| 0.0.0-stage | 8 |
+| 1.9.0 | 58 |
+| 1.8.0 | 8 |
+| 1.6.2 | 7 |
+| 1.6.3 | 7 |
+| 1.7.0 | 7 |
+| 1.5.1 | 6 |
+| 1.6.1 | 6 |
+| 1.5.0 | 5 |
+| 1.6.0 | 5 |
+| 0.0.0-stage | 4 |
 
 ## Data quality
 
 - Zero days: 2026-12-20
-- Low days (less than 25% of previous seven recorded days’ median; median at least 10): 2026-11-20, 2026-11-21, 2026-12-06, 2026-12-08, 2026-12-09
+- Low days (less than 25% of previous seven recorded days’ median; median at least 10): 2026-11-20, 2026-11-21, 2026-12-06, 2026-12-08, 2026-12-09, 2026-12-21
 - Missing days: None reported
 - Request issues: None
 

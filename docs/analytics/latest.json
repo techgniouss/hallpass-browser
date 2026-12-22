@@ -1,24 +1,24 @@
 {
   "package": "hallpass-browser",
-  "collectedAt": "2026-12-21T16:55:46.811Z",
+  "collectedAt": "2026-12-22T15:03:50.983Z",
   "created": "2026-11-04",
-  "through": "2026-12-20",
+  "through": "2026-12-21",
   "weekly": {
-    "start": "2026-12-14",
-    "end": "2026-12-20",
-    "downloads": 168,
-    "fromDaily": 168,
+    "start": "2026-12-15",
+    "end": "2026-12-21",
+    "downloads": 113,
+    "fromDaily": 113,
     "difference": 0
   },
   "monthly": {
-    "start": "2026-11-21",
-    "end": "2026-12-20",
-    "downloads": 1308,
-    "fromDaily": 1308,
+    "start": "2026-11-22",
+    "end": "2026-12-21",
+    "downloads": 1306,
+    "fromDaily": 1306,
     "difference": 0
   },
-  "lifetime": 2585,
-  "observedTotal": 2585,
+  "lifetime": 2587,
+  "observedTotal": 2587,
   "missingDays": [],
   "zeroDays": [
     "2026-12-20"
@@ -28,22 +28,23 @@
     "2026-11-21",
     "2026-12-06",
     "2026-12-08",
-    "2026-12-09"
+    "2026-12-09",
+    "2026-12-21"
   ],
   "versionsLastWeek": {
-    "0.0.0-stage": 8,
-    "1.5.0": 9,
-    "1.5.1": 9,
-    "1.6.0": 10,
-    "1.6.1": 10,
-    "1.6.2": 12,
-    "1.6.3": 12,
-    "1.7.0": 13,
-    "1.8.0": 16,
-    "1.9.0": 69
+    "0.0.0-stage": 4,
+    "1.5.0": 5,
+    "1.5.1": 6,
+    "1.6.0": 5,
+    "1.6.1": 6,
+    "1.6.2": 7,
+    "1.6.3": 7,
+    "1.7.0": 7,
+    "1.8.0": 8,
+    "1.9.0": 58
   },
   "shields": {
-    "weekly": "168/week",
+    "weekly": "113/week",
     "monthly": "1.3k/month"
   },
   "humanloadsEstimatedInstallsPerWeek": "≈ 10",
@@ -236,6 +237,10 @@
     {
       "day": "2026-12-20",
       "downloads": 0
+    },
+    {
+      "day": "2026-12-21",
+      "downloads": 2
     }
   ]
 }
