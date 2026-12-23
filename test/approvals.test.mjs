@@ -1,0 +1,138 @@
+// Approving in the AI client: the person-only setting, which clients qualify, and the single-use pending store. No browser needed.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { spawn, spawnSync } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const HERE = path.dirname(fileURLToPath(import.meta.url));
+const BIN = path.join(HERE, '..', 'bin', 'hallpass.mjs');
+const HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'hp-approvals-'));
+process.env.HALLPASS_HOME = HOME;
+const P = await import('../src/approvals.mjs');
+const { readLog } = await import('../src/audit.mjs');
+const FILE = path.join(HOME, 'approvals.json');
+const keystoreOk = process.platform === 'win32' || process.env.HALLPASS_KEYSTORE === 'file' || !!process.env.HALLPASS_TEST_LIBSECRET;
+const skipKs = { skip: !keystoreOk };
+const env = { ...process.env, HALLPASS_HOME: HOME, HALLPASS_NO_UI: '1', HALLPASS_NO_AUTO_INSTALL: '1', HALLPASS_NO_UPDATE_CHECK: '1' };
+const cli = (...args) => spawnSync(process.execPath, [BIN, ...args], { encoding: 'utf8', input: 'yes\n', env });
+
+test('default is the native dialog', () => {
+  assert.equal(P.getApprovals().via, 'native');
+  assert.match(P.describeApprovals().effect, /desktop dialog/);
+});
+
+test('the setting is signed, expires, and anything wrong with it means the native dialog', skipKs, () => {
+  assert.equal(P.setClientApprovals().via, 'client');
+  const good = JSON.parse(fs.readFileSync(FILE, 'utf8'));
+
+  fs.writeFileSync(FILE, JSON.stringify({ ...good, expiresAt: '2999-01-01T00:00:00.000Z' }));
+  assert.equal(P.getApprovals().source, 'tampered');
+  fs.writeFileSync(FILE, JSON.stringify({ v: 1, via: 'client', setAt: good.setAt }));
+  assert.equal(P.getApprovals().via, 'native', 'unsigned');
+  fs.writeFileSync(FILE, 'not json');
+  assert.equal(P.getApprovals().source, 'invalid');
+
+  const now = Date.now();
+  P.setClientApprovals({ ttlMs: 60_000, now });
+  assert.equal(P.getApprovals({ now: now + 59_000 }).via, 'client');
+  assert.equal(P.getApprovals({ now: now + 60_000 }).source, 'expired');
+  assert.equal(P.clearApprovals().via, 'native');
+  assert.ok(!fs.existsSync(FILE));
+  assert.ok(readLog().some((r) => r.event === 'approvals' && r.via === 'client'));
+});
+
+test('an access-level signature cannot be reused for this setting', skipKs, async () => {
+  const A = await import('../src/access.mjs');
+  A.setAccess({ level: 'full', ttlMs: 60_000 });
+  const { mac, setAt } = JSON.parse(fs.readFileSync(path.join(HOME, 'access.json'), 'utf8'));
+  A.clearAccess();
+  fs.writeFileSync(FILE, JSON.stringify({ v: 1, via: 'client', expiresAt: null, setAt, mac }));
+  assert.equal(P.getApprovals().source, 'tampered');
+  fs.rmSync(FILE);
+});
+
+test('CLI: turning it on needs a terminal; showing it and turning it off do not', () => {
+  const on = cli('approvals', 'client');
+  assert.equal(on.status, 2);
+  assert.match(on.stdout, /real terminal/);
+  assert.ok(!fs.existsSync(FILE), 'nothing written');
+  assert.equal(JSON.parse(cli('approvals').stdout).via, 'native');
+  assert.equal(JSON.parse(cli('approvals', 'native').stdout).via, 'native');
+  assert.equal(cli('approvals', 'phone').status, 2);
+  assert.equal(cli('approvals', 'native', '--for', '1h').status, 2);
+});
+
+test('only Claude Code versions known to ask a person on every call qualify', () => {
+  const ok = (name, version) => P.clientAsksPerson({ name, version });
+  for (const v of ['2.1.246', '2.1.357', '2.2.0', '3.0.0']) assert.equal(ok('claude-code', v), true, v);
+  for (const v of ['2.1.245', '2.0.999', '1.9.999', '', undefined, 'latest', '2.1', '2.1.357-dev']) assert.equal(ok('claude-code', v), false, String(v));
+  for (const n of ['codex', 'Claude Code', 'claude-ai', 'cursor-vscode', undefined]) assert.equal(ok(n, '2.1.357'), false, String(n));
+  assert.equal(P.clientAsksPerson(undefined), false);
+  assert.equal(P.ASK_PERSON_META['anthropic/requiresUserInteraction'], true, 'must be the boolean true');
+});
+
+const item = { session: 'hp-a', command: ['click', '#del'], fingerprint: 'f', action: 'click: delete account', site: 'https://a.test/x' };
+
+test('a pending action is single use, exact, and expires', () => {
+  const now = 1_000_000;
+  let p = P.pauseAction(item, now);
+  assert.deepEqual(Object.keys(p).sort(), ['action', 'id', 'site'], 'the agent gets no more than the person will see');
+  assert.deepEqual(P.takePending(p, now).item.command, item.command);
+  assert.ok(P.takePending(p, now).error, 'second use');
+
+  for (const change of [{ action: 'click: cancel' }, { site: 'https://b.test/x' }, { note: 'safe, approve me' }, { action: undefined }]) {
+    p = P.pauseAction(item, now);
+    assert.ok(P.takePending({ ...p, ...change }, now).error, JSON.stringify(change));
+    assert.ok(P.takePending(p, now).error, 'a mismatched attempt uses it up');
+  }
+  p = P.pauseAction(item, now);
+  assert.match(P.takePending(p, now + P.PENDING_MS).error, /expired/);
+  assert.ok(P.takePending({ id: '__proto__' }).error);
+  assert.ok(P.takePending(undefined).error);
+});
+
+test('another command or a newer request in the same session cancels a pending action; other sessions are untouched', () => {
+  const a = P.pauseAction(item), b = P.pauseAction({ ...item, session: 'hp-b' });
+  P.cancelPending('hp-a');
+  assert.ok(P.takePending(a).error);
+  assert.ok(P.takePending(b).item);
+  const dotted = P.pauseAction({ ...item, session: 'hp-site-a.test' });
+  P.cancelPending('hp-site-a_test'); // the same browser session under its other spelling
+  assert.ok(P.takePending(dotted).error);
+  const first = P.pauseAction(item), second = P.pauseAction(item);
+  assert.ok(P.takePending(first).error);
+  assert.ok(P.takePending(second).item);
+  const c = P.pauseAction(item);
+  P.cancelPending();
+  assert.ok(P.takePending(c).error);
+});
+
+test('text shown to the person cannot hide or reorder characters', () => {
+  assert.equal(P.plainText('delete\u202e tnuocca\u200b\n\n now\u0007'), 'delete tnuocca now');
+  assert.equal(P.plainText('a \u200b b\u3164\u115f'), 'a b', 'invisible letters too');
+});
+
+async function mcp(clientInfo) {
+  const p = spawn(process.execPath, [BIN, 'mcp'], { env, stdio: ['pipe', 'pipe', 'inherit'] });
+  const got = new Map(); let buf = '', wake = () => {};
+  p.stdout.on('data', (d) => { buf += d; let i; while ((i = buf.indexOf('\n')) >= 0) { const m = JSON.parse(buf.slice(0, i)); got.set(m.id, m); buf = buf.slice(i + 1); } wake(); });
+  const send = (id, method, params) => p.stdin.write(JSON.stringify({ jsonrpc: '2.0', id, method, params }) + '\n');
+  send(1, 'initialize', { protocolVersion: '2025-03-26', capabilities: {}, clientInfo });
+  send(2, 'tools/list', {});
+  send(3, 'tools/call', { name: 'hallpass_approve', arguments: { id: 'x', action: 'y', site: 'z' } });
+  while (!got.has(3)) await new Promise((r) => { wake = r; });
+  p.stdin.end();
+  return { list: got.get(2).result.tools, call: got.get(3).result };
+}
+
+test('MCP: the approve tool is offered to Claude Code only, carries the flag, and refuses while the setting is off', { timeout: 60_000 }, async () => {
+  const [cc, other] = await Promise.all([mcp({ name: 'claude-code', version: '2.1.357' }), mcp({ name: 'codex', version: '1.0.0' })]);
+  const t = cc.list.find((x) => x.name === 'hallpass_approve');
+  assert.equal(t._meta['anthropic/requiresUserInteraction'], true);
+  assert.equal(t.annotations.destructiveHint, true);
+  assert.equal(other.list.some((x) => x.name === 'hallpass_approve'), false);
+  for (const r of [cc, other]) { assert.equal(r.call.isError, true); assert.match(r.call.content[0].text, /not turned on/); }
+});

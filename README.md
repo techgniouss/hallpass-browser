@@ -219,6 +219,21 @@ Add `--include-credentials` to also skip the approval dialog of stored logins th
 
 The setting is signed with a key derived from your vault key, so editing the file by hand does nothing, and an expired or damaged one means "ask". Note what it does and does not give you: it removes the pop-ups, which are an important defence against a web page tricking the agent into clicking "Delete account". `trusted` limits that to sites you named; prefer it, and prefer a time limit. See [SECURITY.md](SECURITY.md).
 
+### Approve from Claude Code, or from your phone
+
+By default the confirmation is a dialog on the computer Hallpass runs on. If you use Claude Code, you can have it ask you there instead:
+
+```bash
+hallpass approvals client            # in your own terminal; add --for 30d for a time limit
+hallpass approvals native            # back to the desktop dialog
+```
+
+A risky click or upload then pauses, and Claude Code shows its own permission prompt with the button and the site, for example `click: delete account` on `https://example.com/settings`. With [Remote Control](https://code.claude.com/docs/en/remote-control) on, the prompt is also on your phone. After you allow it, Hallpass checks that the page, the button and the files are still the same and runs the action once.
+
+- **Needs** Claude Code 2.1.246 or newer. Approving by phone also needs Remote Control, which does not work with an API key or when `ANTHROPIC_BASE_URL` points to a proxy; the prompt then appears only on the computer.
+- **Unchanged:** other AI tools (Codex, Gemini CLI, Cursor, ...), `hallpass do` in a shell, keystrokes, drags and stored-login approvals still use the desktop dialog. There is no "Allow for 1 hour" in the Claude Code prompt.
+- **The trade-off:** Hallpass then relies on the app's word that you approved. An agent that can run shell commands could pretend to be the app, which it cannot do with the desktop dialog. Keep the default if that matters to you, and merge the rules from `hallpass harden` if you turn this on. See [SECURITY.md](SECURITY.md).
+
 ### Add a credential (optional, for hands-free logins)
 
 - **Let the agent ask, you type:** the agent runs `hallpass request <login-url>` (MCP: `hallpass_request_credential`). A one-time form opens in *your* browser; you type the login; the secret is not returned through the supported credential-request interface.
@@ -252,7 +267,7 @@ Hallpass's restrictions apply to its supported interfaces, not arbitrary shell c
 | Per-use approval | Native dialog (Allow once / 1 hour / Deny), no button has keyboard focus so a stray key answers nothing; no desktop = not approved | `add --require-approval` (or tick it in the request form) |
 | Credential limits | Expiry and sign-in count | `--expires 30d`, `--max-uses 5` |
 | Lockout protection | After a rejected password, automatic login stops until a person fixes it | always on; `hallpass unlock <name>` / `add --force` |
-| Action gate | Recognized Delete / Publish / Pay / Submit-type clicks request native confirmation under the default policy | default for the MCP `browser` tool and `hallpass do`; loosen it deliberately with [access levels](#how-much-it-asks-you-access-levels) |
+| Action gate | Recognized Delete / Publish / Pay / Submit-type clicks request native confirmation under the default policy | default for the MCP `browser` tool and `hallpass do`; loosen it deliberately with [access levels](#how-much-it-asks-you-access-levels), or [answer in Claude Code](#approve-from-claude-code-or-from-your-phone) |
 | Upload approval | Each file upload is vetted (types, no keys or config folders) and confirmed | default; `HALLPASS_UPLOAD=off` disables uploads |
 | Read-only server | Observation only | `HALLPASS_READONLY=1` in the MCP client config |
 | Several accounts | Never guesses which login to use; saved logins are separate browser profiles | automatic; see [Several accounts](#several-accounts-on-one-site) |
@@ -265,8 +280,8 @@ Hallpass's restrictions apply to its supported interfaces, not arbitrary shell c
 |---|---|
 | `open`, `resume`, `login`, `status`, `logout`, `sessions`, `prune`, `log`, `accounts`, read `access` | `add --force` (replace), `remove`, `unlock`, `export`, `import`, `doctor --repin` |
 | `request` a new login (a person types it into a form), `add` a brand-new one via stdin | register a password-manager reference, approve a sign-in, confirm a risky click |
-| use a stored login through the supported interface, name an unnamed saved login the user told it to | export stored credentials via a passphrase-encrypted backup, **loosen the access level** (`access trusted` / `full`) |
-| turn dialogs back on (`hallpass access ask`) | |
+| use a stored login through the supported interface, name an unnamed saved login the user told it to | export stored credentials via a passphrase-encrypted backup, **loosen the access level** (`access trusted` / `full`), move approvals into Claude Code (`approvals client`) |
+| turn dialogs back on (`hallpass access ask`, `hallpass approvals native`) | |
 
 Housekeeping: `hallpass sessions`, `hallpass prune --older-than 30d`, `hallpass init`, `hallpass doctor`. Containers/CI without an OS keyring can opt in to `HALLPASS_KEYSTORE=file` (weaker: protects only against other OS users). Cloud browsers (untested here): put `"provider": "<agent-browser provider name>"` in `~/.hallpass/config.json` and set that provider's own API key variable; credentials are still resolved locally, but are typed into the remote browser. The `AGENT_BROWSER_PROVIDER` variable is no longer read. To use a browser other than the installed Chrome or Edge, set `"browser": "<path>"` in the same file (`HALLPASS_BROWSER` only picks `chrome` or `edge`).
 
@@ -275,6 +290,7 @@ Housekeeping: `hallpass sessions`, `hallpass prune --older-than 30d`, `hallpass 
 | Setting | Where | Meaning |
 |---|---|---|
 | `hallpass access ask \| trusted <site>... \| full` | your terminal | how many confirmation dialogs you want (see above) |
+| `hallpass approvals native \| client` | your terminal | where you answer them: desktop dialog (default) or Claude Code |
 | `HALLPASS_WINDOW=visible\|headless` | MCP client env | fix the window mode for every open; the agent cannot override it |
 | `HALLPASS_READONLY=1` | MCP client env | the agent can look but not change anything |
 | `HALLPASS_UPLOAD=ask\|allow\|off` | MCP client env | upload dialogs; `off` disables uploads (`allow` is older than access levels: prefer `hallpass access trusted`) |
