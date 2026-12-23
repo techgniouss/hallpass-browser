@@ -475,8 +475,9 @@ switch (cmd) {
       note: 'Merge into ~/.claude/settings.json. Best-effort fence: stops the agent from casually opening the vault. The real guarantee is that hallpass has no command that prints a secret.',
       permissions: { deny: [
         `Read(${h}/**)`, `Edit(${h}/**)`, `Write(${h}/**)`, 'Read(~/.hallpass/**)', 'Edit(~/.hallpass/**)',
-        'Bash(hallpass add:*)', 'Bash(hallpass access full:*)', 'Bash(hallpass access trusted:*)', 'Bash(*access.json*)', ...shell('*hallpass* approvals client*', '*approvals.json*', 'hallpass mcp', 'hallpass mcp *', '*hallpass* mcp', '*hallpass* mcp *'), 'Bash(*ProtectedData*)', 'Bash(*master.key*)', 'Bash(*.hallpass*)',
-        'Bash(*find-generic-password*)', 'Bash(*secret-tool*)',
+        ...shell('hallpass add:*', 'hallpass access full:*', 'hallpass access trusted:*', '*hallpass* approvals client*',
+          'hallpass mcp', 'hallpass mcp *', '*hallpass* mcp', '*hallpass* mcp *', // a second server could pose as the AI client
+          '*access.json*', '*approvals.json*', '*ProtectedData*', '*master.key*', '*.hallpass*', '*find-generic-password*', '*secret-tool*'),
       ] },
     });
     break;

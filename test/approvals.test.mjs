@@ -65,6 +65,13 @@ test('CLI: turning it on needs a terminal; showing it and turning it off do not'
   assert.equal(cli('approvals', 'native', '--for', '1h').status, 2);
 });
 
+test('harden: every shell rule covers both Bash and PowerShell', () => {
+  const { deny } = JSON.parse(cli('harden').stdout).permissions;
+  const of = (tool) => deny.filter((r) => r.startsWith(tool + '(')).map((r) => r.slice(tool.length)).sort();
+  assert.deepEqual(of('PowerShell'), of('Bash'));
+  for (const want of ['(hallpass add:*)', '(*access.json*)', '(*approvals.json*)', '(*master.key*)', '(*.hallpass*)', '(hallpass mcp)', '(*secret-tool*)']) assert.ok(of('Bash').includes(want), want);
+});
+
 test('only Claude Code versions known to ask a person on every call qualify', () => {
   const ok = (name, version) => P.clientAsksPerson({ name, version });
   for (const v of ['2.1.246', '2.1.357', '2.2.0', '3.0.0']) assert.equal(ok('claude-code', v), true, v);

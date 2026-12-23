@@ -4,7 +4,7 @@
 
 Added
 - **`hallpass approvals client`: confirm risky clicks and uploads in Claude Code's own prompt** instead of a desktop dialog. With Remote Control on, the same prompt is on your phone. Off by default, set only by a person in a real terminal, signed like the access level, optional `--for 30d`; undo with `hallpass approvals native`. The action pauses, the prompt shows the button and site hallpass read from the page, and after your approval the page, the control and any files are checked again before the action runs once. A changed page, another browser command in between, or 15 minutes cancels it. New MCP tool `hallpass_approve`, offered only to Claude Code 2.1.246 or newer. Other AI tools, `hallpass do` and stored-login approvals keep the desktop dialog. **Read the trade-off in SECURITY.md first:** hallpass then relies on the app's word that you approved.
-- `hallpass doctor`, `hallpass_access` and the audit log show where approvals are answered; `hallpass harden` also denies the setting and starting a second `hallpass mcp` from the agent's shell.
+- `hallpass doctor`, `hallpass_access` and the audit log show where approvals are answered; `hallpass harden` also denies the setting and starting a second `hallpass mcp` from the agent's shell, and all its shell rules now cover PowerShell as well as Bash.
 
 Fixed
 - **The MCP server starts when this repository is opened as a project in Claude Code.** `.mcp.json` used `${CLAUDE_PLUGIN_ROOT}`, which Claude Code sets only for installed plugins, so a checkout failed with "Connection closed". The plugin's server is now declared in `.claude-plugin/plugin.json`, and `.mcp.json` uses a path relative to the repository.
