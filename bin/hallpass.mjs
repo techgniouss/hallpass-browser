@@ -470,11 +470,12 @@ switch (cmd) {
   }
   case 'harden': {
     const h = home().replace(/\\/g, '/');
+    const shell = (...rules) => rules.flatMap((r) => [`Bash(${r})`, `PowerShell(${r})`]);
     out({
       note: 'Merge into ~/.claude/settings.json. Best-effort fence: stops the agent from casually opening the vault. The real guarantee is that hallpass has no command that prints a secret.',
       permissions: { deny: [
         `Read(${h}/**)`, `Edit(${h}/**)`, `Write(${h}/**)`, 'Read(~/.hallpass/**)', 'Edit(~/.hallpass/**)',
-        'Bash(hallpass add:*)', 'Bash(hallpass access full:*)', 'Bash(hallpass access trusted:*)', 'Bash(*access.json*)', 'Bash(hallpass approvals client:*)', 'Bash(*approvals.json*)', 'Bash(hallpass mcp)', 'Bash(*hallpass.mjs mcp*)', 'Bash(*ProtectedData*)', 'Bash(*master.key*)', 'Bash(*.hallpass*)',
+        'Bash(hallpass add:*)', 'Bash(hallpass access full:*)', 'Bash(hallpass access trusted:*)', 'Bash(*access.json*)', ...shell('*hallpass* approvals client*', '*approvals.json*', 'hallpass mcp', 'hallpass mcp *', '*hallpass* mcp', '*hallpass* mcp *'), 'Bash(*ProtectedData*)', 'Bash(*master.key*)', 'Bash(*.hallpass*)',
         'Bash(*find-generic-password*)', 'Bash(*secret-tool*)',
       ] },
     });

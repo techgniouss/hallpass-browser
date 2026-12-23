@@ -228,7 +228,7 @@ hallpass approvals client            # in your own terminal; add --for 30d for a
 hallpass approvals native            # back to the desktop dialog
 ```
 
-A risky click or upload then pauses, and Claude Code shows its own permission prompt with the button and the site, for example `click: delete account` on `https://example.com/settings`. With [Remote Control](https://code.claude.com/docs/en/remote-control) on, the prompt is also on your phone. After you allow it, Hallpass checks that the page, the button and the files are still the same and runs the action once.
+A risky click or upload then pauses, and Claude Code shows its own permission prompt with the button and the site, for example `click: delete account` on `https://example.com/settings`, and which saved login's session it is. With [Remote Control](https://code.claude.com/docs/en/remote-control) on, the prompt is also on your phone. After you allow it, Hallpass checks that the page, the button and the files are still the same and runs the action once.
 
 - **Needs** Claude Code 2.1.246 or newer. Approving by phone also needs Remote Control, which does not work with an API key or when `ANTHROPIC_BASE_URL` points to a proxy; the prompt then appears only on the computer.
 - **Unchanged:** other AI tools (Codex, Gemini CLI, Cursor, ...), `hallpass do` in a shell, keystrokes, drags and stored-login approvals still use the desktop dialog. There is no "Allow for 1 hour" in the Claude Code prompt.

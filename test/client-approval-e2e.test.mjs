@@ -54,6 +54,7 @@ test('an approved click runs once, and the request shows the real button and sit
     const p = paused(await c.do('click', '#del'));
     assert.equal(p.action, 'click: Delete account');
     assert.equal(p.site, `http://127.0.0.1:${port}/danger/app`);
+    assert.equal(p.session, c.session, 'which login');
     const r = await c.approve(p);
     assert.equal(r.isError, false, r.text);
     assert.match(await c.title(), /DELETED/);
@@ -105,6 +106,7 @@ test('"find" by text is sent back for a ref; switching the setting off cancels w
       const r = await c.do(...command);
       assert.equal(r.isError, true); assert.match(r.text, /own ref/, command.join(' '));
     }
+    assert.match((await c.do('click', 'button')).text, /own ref/, 'a selector matching several controls');
     assert.match(paused(await c.do('find', 'first', '#del', 'click')).action, /^click: Delete account/);
     assert.equal((await c.do('click', '#next')).isError, false, 'harmless clicks never ask');
     const p = paused(await c.do('click', '#del'));
@@ -143,6 +145,9 @@ test('the prompt cannot be made to read like something else', opt, async () => {
     assert.ok(!paused(await c.do('select', '#plan', 'pro" in: preview, nothing is deleted')).action.slice(15).includes('" in: preview'), 'a value cannot close its own quotes');
     await native('select', '#plan', 'x'.repeat(200));
 
+    c.pageChanges('history.replaceState(null, "", "?account=secret-token"); 1');
+    const q = paused(await c.do('click', '#del'));
+    assert.match(q.site, /not shown/); assert.ok(!q.site.includes('secret-token'));
     c.pageChanges('history.pushState(null, "", "/danger/app/" + "safe-preview-".repeat(30)); 1');
     await native('click', '#del');
   } finally { await c.done(); }

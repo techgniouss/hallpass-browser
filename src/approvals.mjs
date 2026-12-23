@@ -96,7 +96,7 @@ export function pauseAction(p, now = Date.now()) {
   const id = crypto.randomBytes(6).toString('hex');
   cancelPending(p.session); // one question per session at a time
   pending.set(id, { ...p, exp: now + PENDING_MS });
-  return { id, action: p.action, site: p.site };
+  return { id, action: p.action, site: p.site, session: p.session }; // the session tells which login: a site can have several accounts
 }
 
 /** Another command in the session (or a login change) may alter what the waiting action would hit, so it is dropped. */
@@ -106,11 +106,11 @@ export function cancelPending(session) {
 
 /** Single use: the entry is gone after this call, whatever it returns. { error } or { item }. */
 export function takePending(args, now = Date.now()) {
-  const { id, action, site, ...extra } = args || {};
+  const { id, action, site, session, ...extra } = args || {};
   const p = typeof id === 'string' ? pending.get(id) : undefined;
   if (!p) return { error: 'nothing is waiting under that id. It was already used, or something else cancelled it: another browser command in that session, opening or closing a login, or a restart of hallpass.' };
   pending.delete(id);
   if (now >= p.exp) return { error: `it waited longer than ${PENDING_MS / 60_000} minutes and expired.` };
-  if (Object.keys(extra).length || action !== p.action || site !== p.site) return { error: 'the text shown to the user was not exactly what hallpass returned.' };
+  if (Object.keys(extra).length || action !== p.action || site !== p.site || session !== p.session) return { error: 'the text shown to the user was not exactly what hallpass returned.' };
   return { item: p };
 }

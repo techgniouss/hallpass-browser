@@ -50,13 +50,13 @@ edited, expired or unverifiable means native.
 "don't ask again" choice from these prompts. An older version could ignore the flag, so it gets the native dialog.
 
 **Pause.** When the gate or the upload check would open a dialog, and the setting and client allow it, hallpass remembers the action
-in memory and returns `PAUSED` with `id`, `action` and `site`. It uses the native dialog instead when it cannot say plainly what
+in memory and returns `PAUSED` with `id`, `action`, `site` and `session` (which login). It uses the native dialog instead when it cannot say plainly what
 would be approved: keystrokes, drags, an unreadable or unlabelled control, an unreadable page address, or more files than the
 prompt can list. The button's text is shown whole, without hidden characters; if that is too long, or the command has a part the
-prompt cannot express, it is the native dialog again. `find text|role|last|nth` is sent back to the agent with "use the control's ref", because its text is the agent's
-own words and not the page's.
+prompt cannot express, it is the native dialog again. A selector matching several controls, and `find text|role|last|nth`, are sent back to the agent with "use the control's ref", because the
+prompt could not say which control is meant.
 
-**Approve.** `hallpass_approve {id, action, site}` must repeat the text exactly, because those arguments are what the person saw.
+**Approve.** `hallpass_approve {id, action, site, session}` must repeat the text exactly, because those arguments are what the person saw.
 The entry is removed on first use whatever the result. Then the whole command goes through every check again (guard, read-only,
 upload vetting) and the target is read again. It runs only if these are unchanged: the full page address, the control's text and
 its id/name/test id, or the file input and the files' real paths, sizes and times. `class` is left out because hover and focus change it.

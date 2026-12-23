@@ -113,12 +113,13 @@ function labelFor(browser, t) {
   if (!t.ref) return { label: '', attrs: '' };
   // one process, several lookups: visible text, accessible name, button value, title, and developer-chosen attributes
   const q = [['get', 'text', t.ref], ['get', 'attr', t.ref, 'aria-label'], ['get', 'attr', t.ref, 'value'], ['get', 'attr', t.ref, 'title'],
-    ['get', 'attr', t.ref, 'id'], ['get', 'attr', t.ref, 'class'], ['get', 'attr', t.ref, 'name'], ['get', 'attr', t.ref, 'data-testid']];
+    ['get', 'attr', t.ref, 'id'], ['get', 'attr', t.ref, 'class'], ['get', 'attr', t.ref, 'name'], ['get', 'attr', t.ref, 'data-testid'],
+    ...(t.ref.startsWith('@') ? [] : [['get', 'count', t.ref]])]; // a selector may match several controls; a ref is one
   const r = browser.run(['batch'], { input: JSON.stringify(q), timeout: 25_000 });
   if (!Array.isArray(r.json)) return { label: '', attrs: '', unreadable: true };
   // Each result is { text } / { value } (plus, in newer agent-browser releases, a long "lifecycle" block): take the field that holds
   // the text itself. Stringifying the whole object would let the bookkeeping push the real label past the length cap.
-  const pick = (i) => { const x = r.json[i]?.result; const v = x && typeof x === 'object' ? (x.text ?? x.value ?? x.attr ?? '') : (x ?? ''); return String(v); };
+  const pick = (i) => { const x = r.json[i]?.result; const v = x && typeof x === 'object' ? (x.text ?? x.value ?? x.attr ?? x.count ?? '') : (x ?? ''); return String(v); };
   // Hidden characters go first: they could push a risky word past a length cap, split it ("del|ete") or glue it on ("Cancel|delete").
   const raw = r.json.map((_, i) => pick(i)), all = raw.map((v) => plainText(v)), join = (...is) => is.map((i) => JSON.stringify(all[i] ?? '').toLowerCase()).join(' ').slice(0, 300);
   const riskyText = ['', ' '].some((gap) => isRiskyLabel([0, 1, 2, 3].map((i) => plainText(raw[i], gap)).join('\n').slice(0, 300)));
@@ -130,7 +131,7 @@ function labelFor(browser, t) {
   const uniq = (is) => [...new Set(is.map((i) => all[i]).filter(Boolean))];
   const read = uniq([0, 1, 2, 3]), named = uniq([4, 5, 6, 7]);
   const names = !read.length ? named : riskyText ? read : [...read, ...named]; // risky only by its developer name: show that too
-  return { label, attrs, riskyText, unreadable: !r.json.some((x) => x?.success), control: JSON.stringify([0, 1, 2, 3, 4, 6, 7].map((i) => all[i])), names: names.join(' / ') };
+  return { label, attrs, riskyText, unreadable: !r.json.slice(0, 8).some((x) => x?.success), several: !t.ref.startsWith('@') && all[8] !== '1', control: JSON.stringify([0, 1, 2, 3, 4, 6, 7].map((i) => all[i])), names: names.join(' / ') };
 }
 
 // ---- uploads ----
@@ -169,10 +170,12 @@ function describeAction(command, names) {
 }
 
 // Hands the action to the client when that is possible AND the prompt can say plainly what would happen. null = use the native dialog.
-function pauseForClient(defer, { session, command, action, site, print }) {
-  const text = plainText(action);
+function pauseForClient(defer, { session, command, action, url, print }) {
+  const text = plainText(action), site = safeUrl(url);
   if (!defer || !text || !parseOrigin(site) || text.length > MAX_ACTION_TEXT || site.length > MAX_SITE_TEXT) return null;
-  const p = defer({ session, command, action: text, site, fingerprint: print });
+  // The query is left out because it can hold tokens, but the person should know that the address says more (which app, which account).
+  const more = /[?#]./.test(url) ? ' (the address continues with ? or #, not shown)' : '';
+  const p = defer({ session, command, action: text, site: site + more, fingerprint: print });
   return p ? pausedText(p) : null;
 }
 
@@ -199,7 +202,7 @@ function authorizeUpload(b, session, command, { approver, defer, approved }) {
     auditBypass('upload', { session, files: names, url: where }); // waived by `hallpass access`; the files were vetted above
   } else if (uploadMode() === 'ask' && !siteGrantValid('upload', origin)) {
     const list = describeFiles(v.files);
-    const paused = v.files.length <= 8 && input && !input.unreadable && pauseForClient(defer, { session, command, site: where, print, action: `upload ${v.files.length} file${v.files.length > 1 ? 's' : ''}: ${list.trim().split(/\n\s*/).join(', ')}` });
+    const paused = v.files.length <= 8 && input && !input.unreadable && !input.several && pauseForClient(defer, { session, command, url, print, action: `upload ${v.files.length} file${v.files.length > 1 ? 's' : ''}: ${list.trim().split(/\n\s*/).join(', ')}` });
     if (paused) { audit('upload', { session, files: names, url: where, decision: 'asked-client' }); return { paused }; }
     resetOutcome();
     const choice = approver({
@@ -276,7 +279,7 @@ export function runBrowser({ session, command }, { approver = ask, defer = null,
   const target = mode === 'off' ? null : clickTarget(command);
   let confirmed = false;
   if (target) {
-    const { label, attrs, riskyText, unreadable, control, names } = labelFor(b, target);
+    const { label, attrs, riskyText, unreadable, control, names, several } = labelFor(b, target);
     // "all" gates every click-like action and keystroke-submits; otherwise: risky words in what the person sees, risky stems
     // in what the developer named it, or a target we cannot identify (find last/nth) which we ask about rather than guess.
     const risky = mode === 'all' || target.uncertain === true || unreadable === true || riskyText === true || isRiskyLabel(label) || RISKY_ATTR.test(attrs);
@@ -285,7 +288,7 @@ export function runBrowser({ session, command }, { approver = ask, defer = null,
       const clean = (s) => s.replace(/\s+/g, ' ').replace(/["{}\[\]\\]/g, '').replace(/\bresult\b|\btext\b/g, '').trim().slice(0, 90);
       const shown = clean(label) || clean(attrs) || '(unlabelled control)';
       // Only a control we could read and name can be described in the client's prompt and recognised again afterwards.
-      const action = control === undefined || unreadable || target.uncertain === true ? null : describeAction(command, names);
+      const action = control === undefined || unreadable || several || target.uncertain === true ? null : describeAction(command, names);
       const print = fingerprint('gate', command, url, control ?? null);
       if (approved) {
         const same = !!action && approved.fingerprint === print;
@@ -298,15 +301,15 @@ export function runBrowser({ session, command }, { approver = ask, defer = null,
       } else if (siteGrantValid('gate', gateGrantKey(session, where))) {
         audit('gate', { session, verb: command[0], label: shown, url: where, decision: 'allowed-grant' }); // inside a 1-hour grant
       } else {
-        const paused = action && pauseForClient(defer, { session, command, site: where, print, action });
+        const paused = action && pauseForClient(defer, { session, command, url, print, action });
         if (paused) {
           audit('gate', { session, verb: command[0], label: shown, url: where, decision: 'asked-client' });
           return { isError: false, text: paused };
         }
         // The person may be away from this computer, so do not open a dialog there when naming the control another way would do.
-        if (defer && command[0] === 'find' && (control === undefined || target.uncertain)) {
+        if (defer && (several || (command[0] === 'find' && (control === undefined || target.uncertain)))) {
           audit('gate', { session, verb: command[0], label: shown, url: where, decision: 'not-asked' });
-          return { isError: true, text: 'Not run, and the user was not asked: "find" does not say exactly which control this is, so the user could not be shown it. Run ["snapshot","-i"], then use the control\'s own ref, e.g. ["click","@e3"].' };
+          return { isError: true, text: 'Not run, and the user was not asked: this command does not say exactly which control it means (a "find", or a selector matching several), so the user could not be shown it. Run ["snapshot","-i"], then use the control\'s own ref, e.g. ["click","@e3"].' };
         }
         resetOutcome();
         const canGrant = !!gateGrantKey(session, where);

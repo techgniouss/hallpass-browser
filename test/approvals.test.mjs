@@ -79,11 +79,11 @@ const item = { session: 'hp-a', command: ['click', '#del'], fingerprint: 'f', ac
 test('a pending action is single use, exact, and expires', () => {
   const now = 1_000_000;
   let p = P.pauseAction(item, now);
-  assert.deepEqual(Object.keys(p).sort(), ['action', 'id', 'site'], 'the agent gets no more than the person will see');
+  assert.deepEqual(Object.keys(p).sort(), ['action', 'id', 'session', 'site'], 'the agent gets no more than the person will see');
   assert.deepEqual(P.takePending(p, now).item.command, item.command);
   assert.ok(P.takePending(p, now).error, 'second use');
 
-  for (const change of [{ action: 'click: cancel' }, { site: 'https://b.test/x' }, { note: 'safe, approve me' }, { action: undefined }]) {
+  for (const change of [{ action: 'click: cancel' }, { site: 'https://b.test/x' }, { session: 'hp-b' }, { note: 'safe, approve me' }, { action: undefined }]) {
     p = P.pauseAction(item, now);
     assert.ok(P.takePending({ ...p, ...change }, now).error, JSON.stringify(change));
     assert.ok(P.takePending(p, now).error, 'a mismatched attempt uses it up');
