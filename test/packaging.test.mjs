@@ -50,12 +50,23 @@ test('Claude Code plugin + marketplace: consistent, MCP points at a real file', 
   const entry = mkt.plugins.find((p) => p.name === plugin.name);
   assert.ok(entry, 'marketplace entry name equals manifest name');
   assert.equal(entry.source, './');
-  const mcp = json('.mcp.json').mcpServers.hallpass;
+  const mcp = plugin.mcpServers?.hallpass; // in the manifest, where it replaces the project-level .mcp.json entry of the same name
+  assert.ok(mcp, 'the manifest declares the MCP server');
   assert.equal(mcp.command, 'node');
+  assert.ok(mcp.args[0].startsWith('${CLAUDE_PLUGIN_ROOT}/'), 'found wherever the plugin is installed');
   const target = mcp.args[0].replace('${CLAUDE_PLUGIN_ROOT}/', '');
   assert.ok(exists(target), 'MCP script exists: ' + target);
   assert.equal(mcp.args[1], 'mcp');
   assert.match(rd('bin/hallpass'), /^#!\/bin\/sh\n[\s\S]*hallpass\.mjs/, 'PATH launcher');
+});
+
+test('.mcp.json starts the server when this repo is opened as an ordinary project', () => {
+  const mcp = json('.mcp.json').mcpServers.hallpass;
+  assert.ok(!JSON.stringify(mcp).includes('${'), 'CLAUDE_PLUGIN_ROOT is set only for plugins, so a project server must not need it');
+  const init = JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'test', version: '0' } } });
+  const env = { ...process.env, HALLPASS_HOME: fs.mkdtempSync(path.join(os.tmpdir(), 'hp-mcpjson-')), HALLPASS_NO_AUTO_INSTALL: '1', HALLPASS_NO_UPDATE_CHECK: '1' };
+  const r = spawnSync(mcp.command, mcp.args, { cwd: ROOT, input: init + '\n', encoding: 'utf8', timeout: 30_000, env });
+  assert.equal(JSON.parse(r.stdout.split('\n')[0]).result.serverInfo.name, 'hallpass', r.stderr);
 });
 
 test('claude plugin validate accepts the plugin and marketplace', { skip: spawnSync('claude', ['--version'], { shell: true }).status !== 0 && 'claude CLI not installed' }, () => {
