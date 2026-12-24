@@ -65,7 +65,8 @@ test('with no agent-browser at all, a failed command is an ordinary failure: not
     const b = new Browser({ session: 'hp-x', profile: os.tmpdir() + '/hp-nope', redactor: new Redactor() });
     const r = b.run(['get', 'url']); const alive = b.alive();
     console.log(JSON.stringify({ ok: r.ok, alive, leaked: fs.readdirSync(os.tmpdir()).filter((n) => n.startsWith('hp-')).length - before }));`;
-  const r = node(['--input-type=module', '-e', code], { PATH: path.dirname(process.execPath) });
+  // its own temp folder: test files running at the same time also create hp-* folders in the shared one
+  const r = node(['--input-type=module', '-e', code], { PATH: path.dirname(process.execPath), TEMP: lib, TMP: lib, TMPDIR: lib });
   assert.equal(r.status, 0, r.stderr);
   const o = JSON.parse(r.stdout.trim().split(String.fromCharCode(10)).pop());
   assert.deepEqual({ ok: o.ok, alive: o.alive }, { ok: false, alive: false });

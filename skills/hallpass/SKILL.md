@@ -143,6 +143,10 @@ If an `open` result contains `update_available` (or `hallpass update --check` / 
 
 Through the MCP `browser` tool, and through `hallpass do <session> <command...>` in a shell, clicks that look irreversible or outward-facing (delete, publish, pay, submit, apply, start rollout, send for review, invite, ...) pop a dialog **the user** must approve. If you get "Blocked: the user did not approve", do **not** retry, rephrase, or find another route to the same effect. Tell the user exactly what you wanted to do and let them decide. Prefer `hallpass do` over calling `agent-browser` directly for clicks on pages that can change things. If the server is read-only you can observe but not change anything.
 
+**A `browser` result that starts with `PAUSED`** (only when the user turned on `hallpass approvals client`): nothing has run yet, and the user approves in Claude Code instead of a dialog. Your very next call is `hallpass_approve` with exactly the `id`, `action`, `site` and `session` you were given; that call is what asks the user. Do not run another browser command first (it cancels the request) and do not ask in chat instead. The action has happened only when `hallpass_approve` returns its result. If the user declines, stop and ask what they want. If it says the page changed, take a new snapshot and request the action again.
+
+You cannot turn this on. If the user is away from the computer and dialogs time out, you may tell them about it: `hallpass approvals client` in their own terminal (undo: `hallpass approvals native`).
+
 ### Uploading files and saving screenshots
 
 Publishing anything real means getting files into a page (an `.aab`, store screenshots, a CSV). Use the `upload` command on the **file input**, with absolute paths:

@@ -25,6 +25,7 @@ import { listSessions, pruneSessions } from '../src/sessions.mjs';
 import { accountsFor, allAccounts, cleanLabel } from '../src/accounts.mjs';
 import { status as updateStatus, checkNow, runUpdate } from '../src/update.mjs';
 import { getAccess, setAccess, clearAccess, describeAccess, parseDuration, normalizeSite, DEFAULT_FULL_TTL } from '../src/access.mjs';
+import { getApprovals, setClientApprovals, clearApprovals, describeApprovals } from '../src/approvals.mjs';
 import { parseRef, resolveRef, SecretUnavailable } from '../src/refs.mjs';
 import { serve } from '../src/mcp.mjs';
 import { fetchPage, obscuraStatus, obscuraHealth, pinObscura, unpinObscura, FORMATS } from '../src/fetch.mjs';
@@ -54,6 +55,8 @@ const HELP = `hallpass - agent logins with credentials the agent can use but not
                                             stop asking everywhere (expires after 4h unless you say otherwise)
     hallpass obscura [--pin <path> | --unpin]  show / choose the Obscura binary that "hallpass fetch" may run (pinning: terminal only)
     hallpass access ask                     back to asking (the default).  hallpass access  shows the current level
+    hallpass approvals client [--for 30d]   confirm risky clicks and uploads inside Claude Code (also on your phone, with Remote
+                                            Control) instead of a desktop dialog. Undo: hallpass approvals native
 
   The agent runs these:
     hallpass open <url> [--headed|--visible|--headless] [--as <name>] [--new] [--lane <id>]
@@ -251,6 +254,25 @@ switch (cmd) {
     out({ status: 'set', ...describeAccess(safe(() => setAccess({ level, sites, ttlMs, includeCredentials: include }))) });
     break;
   }
+  case 'approvals': {
+    // WHERE the person answers. Reading it and going back to the desktop dialog are open to anyone; "client" needs a real terminal.
+    const { values: v, positionals } = opts({ for: { type: 'string' } });
+    const [via, ...rest] = positionals;
+    if (rest.length || (via && !['status', 'native', 'client'].includes(via)) || (v.for && via !== 'client')) usage('usage: hallpass approvals [native | client [--for 30d]]');
+    if (!via || via === 'status') { out(describeApprovals()); break; }
+    if (via === 'native') { out(describeApprovals(safe(() => clearApprovals()))); break; }
+    if (!isTTY()) usage('hallpass approvals client needs a real terminal: it changes who asks for your approval, so a person must choose it (an agent cannot).');
+    const ttlMs = v.for ? parseDuration(v.for) : null;
+    if (v.for && !ttlMs) usage('--for must look like 90m, 4h, 30d or 2w');
+    process.stderr.write('\nRisky clicks (publish, delete, pay, submit...) and file uploads that Claude Code asks for will be confirmed in Claude Code itself,\n' +
+      'and on your phone when Remote Control is on, instead of a dialog on this computer.\n' +
+      'The catch: hallpass then trusts the app\'s word that you approved. An agent that can run shell commands could pretend to be the app\n' +
+      'and approve its own action, which it cannot do with the desktop dialog. "hallpass harden" prints rules that make this harder.\n' +
+      `Other AI tools, "hallpass do" and stored logins that ask each time keep the desktop dialog.\nLasts: ${v.for || 'until you run: hallpass approvals native'}.\n\n`);
+    if ((await ask('Type yes to continue: ')).trim().toLowerCase() !== 'yes') usage('cancelled');
+    out({ status: 'set', ...describeApprovals(safe(() => setClientApprovals({ ttlMs }))) });
+    break;
+  }
   case 'name-login': {
     const { positionals } = opts({});
     if (positionals.length !== 2) usage('usage: hallpass name-login <url> <name>');
@@ -436,6 +458,8 @@ switch (cmd) {
     { const a = getAccess(); const d = describeAccess(a);
       add('access level', true, a.level === 'ask' ? 'ask (every confirmation applies)' + (d.note ? ' - ' + d.note : '')
         : `NOTE: ${a.level}: confirmation dialogs are skipped on ${a.level === 'full' ? 'every site' : a.sites.join(', ')}${a.includeCredentials ? ', including stored-login approvals' : ''}; ${a.expiresAt ? 'expires in ' + d.expires_in : 'does not expire'}. Undo: hallpass access ask`); }
+    { const a = getApprovals(); const d = describeApprovals(a);
+      add('approvals', true, a.via === 'client' ? `NOTE: Claude Code asks for your approval instead of the desktop dialog; ${a.expiresAt ? 'until ' + a.expiresAt : 'does not expire'}. Undo: hallpass approvals native` : 'desktop dialog' + (d.note ? ' - ' + d.note : '')); }
     // instruction files installed by an older release do not know about several accounts: agents would not ask which one
     { const h = process.env.HALLPASS_TARGET_HOME || os.homedir();
       const files = [['claude', '.claude/skills/hallpass/SKILL.md'], ['codex', '.codex/AGENTS.md'], ['gemini', '.gemini/GEMINI.md'], ['antigravity', '.gemini/config/skills/hallpass/SKILL.md']];
@@ -446,12 +470,14 @@ switch (cmd) {
   }
   case 'harden': {
     const h = home().replace(/\\/g, '/');
+    const shell = (...rules) => rules.flatMap((r) => [`Bash(${r})`, `PowerShell(${r})`]);
     out({
       note: 'Merge into ~/.claude/settings.json. Best-effort fence: stops the agent from casually opening the vault. The real guarantee is that hallpass has no command that prints a secret.',
       permissions: { deny: [
         `Read(${h}/**)`, `Edit(${h}/**)`, `Write(${h}/**)`, 'Read(~/.hallpass/**)', 'Edit(~/.hallpass/**)',
-        'Bash(hallpass add:*)', 'Bash(hallpass access full:*)', 'Bash(hallpass access trusted:*)', 'Bash(*access.json*)', 'Bash(*ProtectedData*)', 'Bash(*master.key*)', 'Bash(*.hallpass*)',
-        'Bash(*find-generic-password*)', 'Bash(*secret-tool*)',
+        ...shell('hallpass add:*', 'hallpass access full:*', 'hallpass access trusted:*', '*hallpass* approvals client*',
+          'hallpass mcp', 'hallpass mcp *', '*hallpass* mcp', '*hallpass* mcp *', // a second server could pose as the AI client
+          '*access.json*', '*approvals.json*', '*ProtectedData*', '*master.key*', '*.hallpass*', '*find-generic-password*', '*secret-tool*'),
       ] },
     });
     break;

@@ -1,7 +1,7 @@
 {
   "name": "hallpass-browser",
   "displayName": "Hallpass Browser",
-  "version": "1.9.0",
+  "version": "1.10.0",
   "description": "Open any website in a browser your AI agent can drive, and log in safely: credentials the agent can use but never read, with a hand-off to you for CAPTCHA/MFA.",
   "author": {
     "name": "techgniouss"
@@ -15,6 +15,13 @@
     "mcp",
     "security"
   ],
+  "mcpServers": {
+    "hallpass": {
+      "type": "stdio",
+      "command": "node",
+      "args": ["${CLAUDE_PLUGIN_ROOT}/bin/hallpass.mjs", "mcp"]
+    }
+  },
   "homepage": "https://github.com/techgniouss/hallpass-browser",
   "repository": "https://github.com/techgniouss/hallpass-browser"
 }

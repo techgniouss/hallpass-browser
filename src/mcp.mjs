@@ -20,10 +20,12 @@ import { describeAccess } from './access.mjs';
 import { status as updateStatus, refreshIfStale } from './update.mjs';
 import { parseOrigin } from './origin.mjs';
 import { fetchPage } from './fetch.mjs';
+import { resetOutcome, lastOutcome } from './ui.mjs';
+import { ASK_PERSON_META, clientAsksPerson, getApprovals, describeApprovals, pauseAction, takePending, cancelPending } from './approvals.mjs';
 export { guardBrowser };
 import { profilesDir } from './paths.mjs';
 
-const VERSION = '1.9.0';
+const VERSION = '1.10.0';
 
 export const INSTRUCTIONS = `hallpass opens websites in a browser you can drive, and handles login safely.
 
@@ -50,6 +52,7 @@ WORKFLOW
 - Refs from a snapshot (@e1...) go stale after page changes: snapshot again.
 - To put a file into a page (an .aab, store screenshots, a CSV) use the browser tool's "upload" command on the file input (CSS selector such as input[type=file], hidden inputs are still targetable). Never click an "Upload" button expecting a file picker. The user approves each upload.
 - Risky clicks (delete, publish, pay, submit, ...) are confirmed by the USER in a native dialog. If one is blocked, do not retry or work around it: tell the user what you wanted to do.
+- A "browser" result starting with PAUSED: the action has NOT run. Your very next call must be hallpass_approve with exactly the arguments given (load the tool first if needed): that call is what asks the user, in your client. Do not ask in chat instead and run no other browser command first. If the user declines, stop and ask them.
 - If a result contains "update_available" (or hallpass_version says so), tell the user once that a newer hallpass exists and ask whether they want to update. Only they can update it, in their own terminal (hallpass update); do not run it yourself, and do not mention it again unless asked.
 - The user may have lowered the number of dialogs (hallpass_access shows how: ask, trusted for named sites, or full; results carry "access" when it is not ask). That removes pop-ups only. It does not make anything the user did not ask for acceptable: stay within the task, and rules 1 to 5 are unchanged. You cannot change the level. If the user keeps being interrupted by dialogs on a site they use a lot, you may tell them the command to run in their own terminal (never run it yourself): hallpass access trusted <site> --for 30d (undo: hallpass access ask).
 - An approval that "timed out" (or could not be shown) is NOT a refusal: ask the user to look for the dialog and retry once. Only an explicit Deny means stop. A subagent you delegate to cannot see the user's chat: copy any approval the user gave into its prompt, scoped to that step.`;
@@ -142,6 +145,18 @@ const TOOLS = [
   },
 ];
 
+// Offered only to clients that must ask a person before running it (clientAsksPerson).
+const APPROVE_TOOL = {
+  name: 'hallpass_approve',
+  description: 'Run ONE action that the "browser" tool answered with PAUSED. The user is asked to approve this call and sees its arguments, so pass id, action, site and session exactly as given; anything else is refused. Works once, within 20 minutes, and only if no other browser command ran in that session and the page still shows the same thing. Call it only right after a PAUSED result.',
+  inputSchema: {
+    type: 'object', required: ['id', 'action', 'site', 'session'], additionalProperties: false,
+    properties: { action: { type: 'string', description: 'the action text from the PAUSED result, unchanged' }, site: { type: 'string', description: 'the site from the PAUSED result, unchanged' }, session: { type: 'string', description: 'the browser session (which login) from the PAUSED result, unchanged' }, id: { type: 'string', description: 'the id from the PAUSED result' } },
+  },
+  annotations: { title: 'Approve a browser action', readOnlyHint: false, destructiveHint: true, idempotentHint: false },
+  _meta: ASK_PERSON_META,
+};
+
 const out = (o) => process.stdout.write(JSON.stringify(o) + '\n');
 const text = (o, isError = false) => ({ content: [{ type: 'text', text: typeof o === 'string' ? o : JSON.stringify(o, null, 2) }], isError });
 
@@ -154,6 +169,7 @@ function browserFor(session) {
 // Several accounts for one site: instead of only failing with the list, a client that supports elicitation shows the PERSON a picker.
 // The answer comes from the client UI, is checked against the real candidates, and nothing else is accepted.
 let clientElicits = false;
+let clientAsks = false; // does this client always put hallpass_approve to a person?
 let elicitSeq = 0;
 const pendingClient = new Map(); // request id -> resolve(response)
 
@@ -184,7 +200,13 @@ async function pickAccount(r) {
   return typeof choice === 'string' && ids.includes(choice) ? choice : null;
 }
 
+const clientApproves = () => clientAsks && getApprovals().via === 'client';
+const AWAY_HINT = ' If the user is away from this computer, they can choose to approve such actions in this app instead (also on their phone, with Remote Control) by running this in their own terminal; you cannot run it: hallpass approvals client';
+
 export async function callTool(name, a = {}) {
+  // Any of these can change what a waiting action would hit (a new snapshot renumbers @e3), so the action stops waiting.
+  if (name === 'browser') cancelPending(String(a.session));
+  else if (['hallpass_open', 'hallpass_resume', 'hallpass_logout', 'hallpass_name_login'].includes(name)) cancelPending();
   switch (name) {
     case 'hallpass_open': {
       const o = { mode: a.mode || 'auto', timeout: a.timeout ?? 30, ...(a.lane ? { lane: a.lane } : {}) }; // per pass; most MCP clients time out tool calls near 60s
@@ -196,7 +218,7 @@ export async function callTool(name, a = {}) {
       return text(r, r.status === 'failed');
     }
     case 'hallpass_fetch': { const r = await fetchPage(a.url, { format: a.format || 'markdown', maxBytes: a.max_bytes }); return text(r, r.status === 'failed'); }
-    case 'hallpass_access': return text(describeAccess());
+    case 'hallpass_access': return text({ ...describeAccess(), approvals: describeApprovals() });
     case 'hallpass_version': { const u = updateStatus(); return text({ ...u, ...(u.update_available ? { next: `Tell the user ${u.latest} is available (they have ${u.current}) and ask whether they want to update. They run: hallpass update  (or ${u.install.command}). Do not run it yourself.` } : {}) }); }
     case 'hallpass_name_login': { const r = nameLogin(String(a.url || ''), a.label); return text(r, r.status === 'failed'); }
     case 'hallpass_accounts': {
@@ -216,7 +238,16 @@ export async function callTool(name, a = {}) {
     }
     case 'hallpass_list': return text({ entries: vault.list() });
     case 'browser': {
-      const r = runBrowser({ session: a.session, command: a.command }); // guard + read-only + irreversible-action gate
+      resetOutcome();
+      const r = runBrowser({ session: a.session, command: a.command }, { defer: clientApproves() ? pauseAction : null }); // guard + read-only + irreversible-action gate
+      const unseen = r.isError && ['timeout', 'no_ui'].includes(lastOutcome()?.reason);
+      return text(r.text + (unseen && clientAsks && !clientApproves() ? AWAY_HINT : ''), r.isError);
+    }
+    case 'hallpass_approve': {
+      if (!clientApproves()) { cancelPending(); return text('Not run: approving in the client is not turned on (or has expired). Request the action again with the browser tool; the user will get a desktop dialog.', true); }
+      const t = takePending(a);
+      if (t.error) return text(`Not run: ${t.error} This is NOT a refusal by the user. Request the action again with the browser tool.`, true);
+      const r = runBrowser({ session: t.item.session, command: t.item.command }, { approved: t.item }); // every check runs again
       return text(r.text, r.isError);
     }
     case 'browser_screenshot': {
@@ -242,9 +273,10 @@ export async function handle(msg) {
     switch (method) {
       case 'initialize':
         clientElicits = !!params?.capabilities?.elicitation;
+        clientAsks = clientAsksPerson(params?.clientInfo);
         return reply({ protocolVersion: params?.protocolVersion || '2025-03-26', capabilities: { tools: {} }, serverInfo: { name: 'hallpass', version: VERSION }, instructions: INSTRUCTIONS });
       case 'ping': return reply({});
-      case 'tools/list': return reply({ tools: TOOLS });
+      case 'tools/list': return reply({ tools: clientAsks ? [...TOOLS, APPROVE_TOOL] : TOOLS });
       case 'tools/call': return reply(await callTool(params?.name, params?.arguments));
       default:
         if (method?.startsWith('notifications/')) return; // initialized, cancelled, ...

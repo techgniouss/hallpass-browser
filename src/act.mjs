@@ -4,8 +4,12 @@
 //   3. gate       clicks that look irreversible/outward-facing (Delete, Publish, Pay, Submit application, ...) need a
 //                 native yes/no dialog that only the person can answer. No GUI available = denied.
 //                 HALLPASS_GATE=off|risky|all  (default risky)
+//                 With `hallpass approvals client` Claude Code asks the person instead: the action pauses, and runs from
+//                 hallpass_approve after everything here has been checked a second time (approvals.mjs).
 // The gate is a HEURISTIC on the visible label, not a proof: it catches the common dangerous buttons, not every one.
 // `upload` (files from disk into a page) is vetted by upload.mjs and approved per batch; HALLPASS_UPLOAD=ask|allow|off.
+import crypto from 'node:crypto';
+import fs from 'node:fs';
 import path from 'node:path';
 import { Browser } from './ab.mjs';
 import { lockedDomains } from './lock.mjs';
@@ -16,6 +20,7 @@ import { audit } from './audit.mjs';
 import { bypasses, auditBypass, ignoredAccessNote } from './access.mjs';
 import { safeUrl, parseOrigin } from './origin.mjs';
 import { siteGrantValid, writeSiteGrant } from './grants.mjs';
+import { plainText } from './approvals.mjs';
 import { vetUploads, describeFiles, screenshotCommand } from './upload.mjs';
 
 export const ALLOWED = new Set(['open', 'click', 'activate', 'dblclick', 'fill', 'type', 'press', 'keyboard', 'hover', 'focus', 'check', 'uncheck', 'select', 'scroll', 'scrollintoview', 'wait', 'snapshot', 'get', 'is', 'find', 'tab', 'back', 'forward', 'reload', 'dialog', 'drag', 'highlight', 'upload', 'screenshot']);
@@ -104,20 +109,29 @@ function clickTarget(command) {
 
 // Returns { label, attrs }: what a person would read on the control, and the id/class/name/testid a developer gave it.
 function labelFor(browser, t) {
-  if (t.find !== undefined) return { label: t.find.toLowerCase().slice(0, 300), attrs: '' };
+  if (t.find !== undefined) return { label: t.find.toLowerCase().slice(0, 300), attrs: '' }; // the agent's words, not the page's: no `control`
   if (!t.ref) return { label: '', attrs: '' };
   // one process, several lookups: visible text, accessible name, button value, title, and developer-chosen attributes
   const q = [['get', 'text', t.ref], ['get', 'attr', t.ref, 'aria-label'], ['get', 'attr', t.ref, 'value'], ['get', 'attr', t.ref, 'title'],
-    ['get', 'attr', t.ref, 'id'], ['get', 'attr', t.ref, 'class'], ['get', 'attr', t.ref, 'name'], ['get', 'attr', t.ref, 'data-testid']];
+    ['get', 'attr', t.ref, 'id'], ['get', 'attr', t.ref, 'class'], ['get', 'attr', t.ref, 'name'], ['get', 'attr', t.ref, 'data-testid'],
+    ...(t.ref.startsWith('@') ? [] : [['get', 'count', t.ref]])]; // a selector may match several controls; a ref is one
   const r = browser.run(['batch'], { input: JSON.stringify(q), timeout: 25_000 });
   if (!Array.isArray(r.json)) return { label: '', attrs: '', unreadable: true };
   // Each result is { text } / { value } (plus, in newer agent-browser releases, a long "lifecycle" block): take the field that holds
   // the text itself. Stringifying the whole object would let the bookkeeping push the real label past the length cap.
-  const pick = (i) => { const x = r.json[i]?.result; const v = x && typeof x === 'object' ? (x.text ?? x.value ?? x.attr ?? '') : (x ?? ''); return JSON.stringify(String(v)).toLowerCase(); };
-  const label = [0, 1, 2, 3].map(pick).join(' ').slice(0, 300), attrs = [4, 5, 6, 7].map(pick).join(' ').slice(0, 300);
+  const pick = (i) => { const x = r.json[i]?.result; const v = x && typeof x === 'object' ? (x.text ?? x.value ?? x.attr ?? x.count ?? '') : (x ?? ''); return String(v); };
+  // Hidden characters go first: they could push a risky word past a length cap, split it ("del|ete") or glue it on ("Cancel|delete").
+  const raw = r.json.map((_, i) => pick(i)), all = raw.map((v) => plainText(v)), join = (...is) => is.map((i) => JSON.stringify(all[i] ?? '').toLowerCase()).join(' ').slice(0, 300);
+  const riskyText = ['', ' '].some((gap) => isRiskyLabel([0, 1, 2, 3].map((i) => plainText(raw[i], gap)).join('\n').slice(0, 300)));
+  const label = join(0, 1, 2, 3), attrs = join(4, 5, 6, 7);
   // None of the eight lookups worked (selector matched nothing, page changed, CLI output not understood): we cannot tell what
   // this click does, so the caller asks the person instead of assuming it is harmless.
-  return { label, attrs, unreadable: !r.json.some((x) => x?.success) };
+  // `control` tells whether this is still the same control later on (without class: hover and focus change it). `names` is
+  // everything a person would read on it, or failing that what its developer called it: complete, never shortened.
+  const uniq = (is) => [...new Set(is.map((i) => all[i]).filter(Boolean))];
+  const read = uniq([0, 1, 2, 3]), named = uniq([4, 5, 6, 7]);
+  const names = !read.length ? named : riskyText ? read : [...read, ...named]; // risky only by its developer name: show that too
+  return { label, attrs, riskyText, unreadable: !r.json.slice(0, 8).some((x) => x?.success), several: !t.ref.startsWith('@') && all[8] !== '1', control: JSON.stringify([0, 1, 2, 3, 4, 6, 7].map((i) => all[i])), names: names.join(' / ') };
 }
 
 // ---- uploads ----
@@ -129,23 +143,71 @@ const hostOf = (url) => { try { return new URL(url).hostname || ''; } catch { re
 // null when the page has no real origin: no grant is then offered or honoured, so the person is always asked.
 export const gateGrantKey = (session, where) => { const o = parseOrigin(where); return o ? `${session}|${o}` : null; };
 
-// Returns { error } or { command } with every file replaced by its vetted, symlink-resolved absolute path.
-function authorizeUpload(b, session, command, approver) {
+// ---- approval in the AI client instead of the native dialog (see approvals.mjs) ----
+const fingerprint = (...parts) => crypto.createHash('sha256').update(JSON.stringify(parts)).digest('hex');
+const pageUrl = (b) => (b.run(['get', 'url'], { json: false, timeout: 15_000 }).stdout || '').trim();
+const CHANGED = 'Not run: the page, the control or the files are no longer what the user approved, so the approval was dropped. This is NOT a refusal. Take a new snapshot, check that the action is still right, and request it again; the user will be asked again. If the same thing happens a second time, stop and tell the user: this page keeps changing.';
+const pausedText = (p) => `PAUSED, not done yet. NEXT STEP: call the tool hallpass_approve with exactly these arguments (load it first if it is not loaded). That call is what asks the user; the action runs if they allow it.\n${JSON.stringify(p)}\nDo not run another browser command in this session first: it cancels this request. If the user declines, do not retry: ask them what they want instead.`;
+const MAX_ACTION_TEXT = 300, MAX_SITE_TEXT = 200;
+
+// The whole command in words, or null when some part of it cannot be put plainly (the native dialog is used then).
+function describeAction(command, names) {
+  if (!names) return null;
+  const at = command[0] === 'find' ? 3 : 1; // only "find first <selector> <verb> ..." gets here
+  const verb = command[0] === 'find' ? command[3] : command[0], rest = command.slice(at + 1);
+  if (verb === 'drag') return null; // its destination has not been read
+  if (verb === 'select') {
+    const value = plainText(rest.join(', ')).replace(/["']/g, '');
+    return value && value.length <= 80 ? `select option "${value}" in: ${names}` : null;
+  }
+  let how = '';
+  for (const a of rest) {
+    if (a === '--new-tab') how += ' (in a new tab)';
+    else if (verb === 'activate' && ACTIVATE_KEYS.has(a)) how += ` (with the ${a} key)`;
+    else return null;
+  }
+  return `${verb}${how}: ${names}`;
+}
+
+// Hands the action to the client when that is possible AND the prompt can say plainly what would happen. null = use the native dialog.
+function pauseForClient(defer, { session, command, action, url, print }) {
+  const text = plainText(action), site = safeUrl(url);
+  if (!defer || !text || !parseOrigin(site) || text.length > MAX_ACTION_TEXT || site.length > MAX_SITE_TEXT) return null;
+  // The query is left out because it can hold tokens, but the person should know that the address says more (which app, which account).
+  const more = /[?#]./.test(url) ? ' (the address continues with ? or #, not shown)' : '';
+  const p = defer({ session, command, action: text, site: site + more, fingerprint: print });
+  return p ? pausedText(p) : null;
+}
+
+// Returns { error }, { paused } or { command } with every file replaced by its vetted, symlink-resolved absolute path.
+function authorizeUpload(b, session, command, { approver, defer, approved }) {
   if (uploadMode() === 'off') return { error: 'Uploads are disabled on this hallpass server (HALLPASS_UPLOAD=off). Ask the user to upload the file themselves.' };
   if (!command[1] || command[1].startsWith('-')) return { error: 'usage: upload <selector> <file> [file...]' };
   const v = vetUploads(command.slice(2));
   if (v.error) { audit('upload', { session, decision: 'rejected', reason: v.error.slice(0, 120) }); return { error: 'Upload refused: ' + v.error }; }
-  const where = safeUrl((b.run(['get', 'url'], { json: false, timeout: 15_000 }).stdout || '').trim());
+  const url = pageUrl(b), where = safeUrl(url);
   const realOrigin = parseOrigin(where), origin = realOrigin || where; // a grant needs a real origin
   const canGrant = !!realOrigin;
   const names = v.files.map((f) => path.basename(f.path)).join(', ').slice(0, 200);
+  // Which file input it is, so that the page cannot swap it for another while the person decides.
+  const input = defer || approved ? labelFor(b, { ref: command[1] }) : null;
+  const print = fingerprint('upload', url, command[1], input?.control ?? null, v.files.map((f) => { const s = fs.statSync(f.path); return [f.path, s.size, s.mtimeMs, s.ctimeMs]; }));
+  const ready = { command: ['upload', command[1], ...v.files.map((f) => f.path)] };
+  if (approved) {
+    const same = !input.unreadable && approved.fingerprint === print;
+    audit('upload', { session, files: names, url: where, decision: same ? 'allowed-client' : 'refused-changed' });
+    return same ? ready : { error: CHANGED };
+  }
   if (uploadMode() === 'ask' && !siteGrantValid('upload', origin) && bypasses('upload', { url: where })) {
     auditBypass('upload', { session, files: names, url: where }); // waived by `hallpass access`; the files were vetted above
   } else if (uploadMode() === 'ask' && !siteGrantValid('upload', origin)) {
+    const list = describeFiles(v.files);
+    const paused = v.files.length <= 8 && input && !input.unreadable && !input.several && pauseForClient(defer, { session, command, url, print, action: `upload ${v.files.length} file${v.files.length > 1 ? 's' : ''}: ${list.trim().split(/\n\s*/).join(', ')}` });
+    if (paused) { audit('upload', { session, files: names, url: where, decision: 'asked-client' }); return { paused }; }
     resetOutcome();
     const choice = approver({
       title: 'Hallpass: confirm file upload',
-      message: `Your AI tool wants to upload ${v.files.length} file${v.files.length > 1 ? 's' : ''} to:\n\n    ${where || 'the current page'}\n\n${describeFiles(v.files)}\n\nApprove only if you asked for this. ${canGrant ? `
+      message: `Your AI tool wants to upload ${v.files.length} file${v.files.length > 1 ? 's' : ''} to:\n\n    ${where || 'the current page'}\n\n${list}\n\nApprove only if you asked for this. ${canGrant ? `
 "Allow for 1 hour" skips this question for uploads to ${origin} until then.` : ''}${noteLine()}`,
       buttons: [{ id: 'deny', label: 'Deny' }, ...(canGrant ? [{ id: 'hour', label: 'Allow for 1 hour' }] : []), { id: 'once', label: 'Allow once' }],
       timeoutSec: approvalTimeoutSec(),
@@ -154,7 +216,7 @@ function authorizeUpload(b, session, command, approver) {
     if (choice === 'hour' && canGrant) writeSiteGrant('upload', origin);
     else if (choice !== 'once') return { error: `Blocked: ${explainNoApproval('upload', hostOf(where))} Tell the user which file you wanted to upload and where.` };
   } else audit('upload', { session, files: names, url: where, decision: 'allowed' });
-  return { command: ['upload', command[1], ...v.files.map((f) => f.path)] };
+  return ready;
 }
 
 // Text to type that starts with "-" must not go through the CLI's own flag parser ("--json" or "--headed" would be eaten as
@@ -190,8 +252,12 @@ function runAction(b, command) {
 
 const browserFor = (session) => new Browser({ session, profile: path.join(profilesDir(), session.slice(3)), redactor: new Redactor(), allowedDomains: lockedDomains(session.slice(3)) });
 
-/** Returns { isError, text }. `approver` is injectable for tests only. */
-export function runBrowser({ session, command }, { approver = ask } = {}) {
+/**
+ * Returns { isError, text }. `approver` is injectable for tests only.
+ *   defer(action)  offers the action to the AI client's own prompt; returns what hallpass_approve must be called with
+ *   approved       an action the person approved there: it runs only if it still has the same fingerprint
+ */
+export function runBrowser({ session, command }, { approver = ask, defer = null, approved = null } = {}) {
   const bad = guardBrowser({ session, command });
   if (bad) return { isError: true, text: bad };
   if (readOnly() && writesState(command)) {
@@ -211,20 +277,40 @@ export function runBrowser({ session, command }, { approver = ask } = {}) {
 
   const mode = gateMode();
   const target = mode === 'off' ? null : clickTarget(command);
+  let confirmed = false;
   if (target) {
-    const { label, attrs, unreadable } = labelFor(b, target);
+    const { label, attrs, riskyText, unreadable, control, names, several } = labelFor(b, target);
     // "all" gates every click-like action and keystroke-submits; otherwise: risky words in what the person sees, risky stems
     // in what the developer named it, or a target we cannot identify (find last/nth) which we ask about rather than guess.
-    const risky = mode === 'all' || target.uncertain === true || unreadable === true || isRiskyLabel(label) || RISKY_ATTR.test(attrs);
+    const risky = mode === 'all' || target.uncertain === true || unreadable === true || riskyText === true || isRiskyLabel(label) || RISKY_ATTR.test(attrs);
     if (risky) {
-      const where = safeUrl((b.run(['get', 'url'], { json: false, timeout: 15_000 }).stdout || '').trim());
-      const shown = (label.trim() ? label : attrs).replace(/\s+/g, ' ').replace(/["{}\[\]\\]/g, '').replace(/\bresult\b|\btext\b/g, '').trim().slice(0, 90) || '(unlabelled control)';
-      if (bypasses('gate', { url: where })) {
+      const url = pageUrl(b), where = safeUrl(url);
+      const clean = (s) => s.replace(/\s+/g, ' ').replace(/["{}\[\]\\]/g, '').replace(/\bresult\b|\btext\b/g, '').trim().slice(0, 90);
+      const shown = clean(label) || clean(attrs) || '(unlabelled control)';
+      // Only a control we could read and name can be described in the client's prompt and recognised again afterwards.
+      const action = control === undefined || unreadable || several || target.uncertain === true ? null : describeAction(command, names);
+      const print = fingerprint('gate', command, url, control ?? null);
+      if (approved) {
+        const same = !!action && approved.fingerprint === print;
+        audit('gate', { session, verb: command[0], label: shown, url: where, decision: same ? 'allowed-client' : 'refused-changed' });
+        if (!same) return { isError: true, text: CHANGED };
+        confirmed = true;
+      } else if (bypasses('gate', { url: where })) {
         // The person waived this dialog for this site (or everywhere) with `hallpass access trusted|full`. Still audited.
         auditBypass('gate', { session, verb: command[0], label: shown, url: where });
       } else if (siteGrantValid('gate', gateGrantKey(session, where))) {
         audit('gate', { session, verb: command[0], label: shown, url: where, decision: 'allowed-grant' }); // inside a 1-hour grant
       } else {
+        const paused = action && pauseForClient(defer, { session, command, url, print, action });
+        if (paused) {
+          audit('gate', { session, verb: command[0], label: shown, url: where, decision: 'asked-client' });
+          return { isError: false, text: paused };
+        }
+        // The person may be away from this computer, so do not open a dialog there when naming the control another way would do.
+        if (defer && (several || (command[0] === 'find' && (control === undefined || target.uncertain)))) {
+          audit('gate', { session, verb: command[0], label: shown, url: where, decision: 'not-asked' });
+          return { isError: true, text: 'Not run, and the user was not asked: this command does not say exactly which control it means (a "find", or a selector matching several), so the user could not be shown it. Run ["snapshot","-i"], then use the control\'s own ref, e.g. ["click","@e3"].' };
+        }
         resetOutcome();
         const canGrant = !!gateGrantKey(session, where);
         const choice = approver({
@@ -241,10 +327,17 @@ export function runBrowser({ session, command }, { approver = ask } = {}) {
     }
   }
 
+  // Approved, but this time nothing risky was found: the control was replaced by something else. That is not what was approved.
+  if (approved && !confirmed && command[0] !== 'upload') {
+    audit('gate', { session, verb: command[0], decision: 'refused-changed' });
+    return { isError: true, text: CHANGED };
+  }
+
   let toRun = command, shot = null;
   if (command[0] === 'upload') {
-    const u = authorizeUpload(b, session, command, approver);
+    const u = authorizeUpload(b, session, command, { approver, defer, approved });
     if (u.error) return { isError: true, text: u.error };
+    if (u.paused) return { isError: false, text: u.paused };
     toRun = u.command;
   } else if (command[0] === 'screenshot') {
     ({ command: toRun, file: shot } = screenshotCommand(command));
