@@ -86,7 +86,7 @@ export function clientAsksPerson(info) {
 }
 
 // ---- actions waiting for the person (this process only) ----
-export const PENDING_MS = 15 * 60_000;
+export const PENDING_MS = 20 * 60_000;
 const pending = new Map(); // id -> { session, command, fingerprint, action, site, exp }
 
 /** Text safe to show in a prompt: no control, bidi or zero-width characters that could disguise what it says. */

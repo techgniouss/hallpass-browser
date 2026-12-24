@@ -148,7 +148,7 @@ const TOOLS = [
 // Offered only to clients that must ask a person before running it (clientAsksPerson).
 const APPROVE_TOOL = {
   name: 'hallpass_approve',
-  description: 'Run ONE action that the "browser" tool answered with PAUSED. The user is asked to approve this call and sees its arguments, so pass id, action, site and session exactly as given; anything else is refused. Works once, within 15 minutes, and only if no other browser command ran in that session and the page still shows the same thing. Call it only right after a PAUSED result.',
+  description: 'Run ONE action that the "browser" tool answered with PAUSED. The user is asked to approve this call and sees its arguments, so pass id, action, site and session exactly as given; anything else is refused. Works once, within 20 minutes, and only if no other browser command ran in that session and the page still shows the same thing. Call it only right after a PAUSED result.',
   inputSchema: {
     type: 'object', required: ['id', 'action', 'site', 'session'], additionalProperties: false,
     properties: { action: { type: 'string', description: 'the action text from the PAUSED result, unchanged' }, site: { type: 'string', description: 'the site from the PAUSED result, unchanged' }, session: { type: 'string', description: 'the browser session (which login) from the PAUSED result, unchanged' }, id: { type: 'string', description: 'the id from the PAUSED result' } },

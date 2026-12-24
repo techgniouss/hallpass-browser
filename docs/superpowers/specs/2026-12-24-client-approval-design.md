@@ -61,7 +61,7 @@ The entry is removed on first use whatever the result. Then the whole command go
 upload vetting) and the target is read again. It runs only if these are unchanged: the full page address, the control's text and
 its id/name/test id, or the file input and the files' real paths, sizes and times. `class` is left out because hover and focus change it.
 
-**Cancelled when.** 15 minutes pass; the server restarts; or this server runs any other `browser` command in that session, or a login is opened,
+**Cancelled when.** 20 minutes pass; the server restarts; or this server runs any other `browser` command in that session, or a login is opened,
 resumed, named or closed. The last rule matters because a new snapshot can make `@e3` mean a different "Delete" button.
 A command from another process (`hallpass do`, a second client) cannot cancel it; the second check is the protection there.
 
