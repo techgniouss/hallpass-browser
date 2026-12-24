@@ -272,7 +272,7 @@ Hallpass's restrictions apply to its supported interfaces, not arbitrary shell c
 | Read-only server | Observation only | `HALLPASS_READONLY=1` in the MCP client config |
 | Several accounts | Never guesses which login to use; saved logins are separate browser profiles | automatic; see [Several accounts](#several-accounts-on-one-site) |
 | Parallel lanes | A lane has its own session and a throwaway copy of the login's profile; the credential, approvals and use limits are shared, and a rejected password in any lane locks the login | `--lane <id>`; see [Parallel work](#parallel-work-on-one-account-lanes) |
-| Audit log | Hash-chained record of activity through Hallpass, including dialogs skipped under access levels; not immutable | `hallpass log`, `hallpass log --verify` |
+| Audit log | Hash-chained record of activity through Hallpass, including dialogs skipped under access levels; not immutable. `--verify` lists every break; one described as two entries following the same earlier one usually comes from commands running at once before 1.10.0 | `hallpass log`, `hallpass log --verify` |
 | Password readback guard | Typed secrets are cleared after typing; the MCP tool refuses to read password fields | always on |
 | Backup / move machines | Passphrase-encrypted export/import | `hallpass export file` / `import file` (terminal only) |
 

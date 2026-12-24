@@ -10,6 +10,8 @@ Fixed
 - **The MCP server starts when this repository is opened as a project in Claude Code.** `.mcp.json` used `${CLAUDE_PLUGIN_ROOT}`, which Claude Code sets only for installed plugins, so a checkout failed with "Connection closed". The plugin's server is now declared in `.claude-plugin/plugin.json`, and `.mcp.json` uses a path relative to the repository.
 - The confirmation for an icon-only button shows the name its developer gave it ("trash btn-delete-user") instead of "(unlabelled control)".
 - Invisible characters in a button's text no longer hide a risky word from the action gate ("Del" + zero-width space + "ete") or push it out of the text shown in the dialog.
+- **The audit log no longer reports tampering when two hallpass commands write at the same moment.** Both entries used to follow the same earlier one, which broke the hash chain for good. Writers now take turns.
+- `hallpass log --verify` and `hallpass doctor` check the whole log and list every break, instead of stopping at the first and missing anything later. A log that already has such a fork keeps showing it, described as what it is; nothing is rewritten.
 - A setup test no longer fails when another test file creates a temp folder at the same moment.
 
 ## 1.9.0 (agent-browser 0.45)
