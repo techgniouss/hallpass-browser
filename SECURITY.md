@@ -48,7 +48,7 @@ An agent that also has a general shell is not constrained by these limits (it ca
 | Read-only | `HALLPASS_READONLY=1` on the MCP server permits observation only; set by the person in the client config. |
 | Just-in-time entry | `hallpass request` serves a form on 127.0.0.1 only, behind a 256-bit one-time path, with Host + Origin checks (DNS-rebinding / cross-site posts), a CSRF token, strict CSP, no caching, an 8 KB cap, 5-minute-class expiry and single use. It refuses to overwrite an existing entry. |
 | References | `--password-ref` stores a pointer; the secret is fetched at login and never stored. Reference strings are validated against a strict character set before any CLI call. **Registering a reference is terminal-only**, otherwise an agent could pin a password-manager item to an attacker origin. |
-| Audit | `hallpass log` is a hash chain (edits, deletions, reordering are detectable; a same-user process can still delete the whole file). Contains names, origin+path, verbs, outcomes; never secrets. |
+| Audit | `hallpass log` is a hash chain (a careless edit, deletion or reordering is detectable; the chain is not keyed, so a same-user process can still delete the file or rewrite it with a freshly computed chain). `--verify` lists every break, not only the first. Contains names, origin+path, verbs, outcomes; never secrets. |
 | Export | The only path that serialises vault contents. Terminal-only, scrypt + AES-256-GCM under a passphrase the person chooses. |
 
 ### Hardening added in the second audit
