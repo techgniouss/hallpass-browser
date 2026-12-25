@@ -95,7 +95,7 @@ Example output is abbreviated; use the account name and session identifier actua
 | **Origin pinning** | Automatic credential entry is restricted to approved origins. |
 | **Optional TOTP** | Generate authenticator codes for supported login flows without returning the seed to the agent. |
 | **Human hand-off** | Complete manual login, CAPTCHA, passkeys and unsupported MFA yourself. Hallpass does not bypass bot protection. |
-| **Sensitive-action approvals** | Native confirmations for recognized risky controls and, by default, vetted uploads. |
+| **Sensitive-action approvals** | Native confirmations for recognized risky controls and, by default, vetted uploads. Optional: [approve in Claude Code or on your phone](#approve-from-claude-code-or-from-your-phone). |
 | **Multiple accounts** | Separate browser profiles; ambiguous account selection requires a choice. |
 | **Parallel lanes** | Separate browser sessions using copies of an account profile, subject to browser and site limits. |
 | **Watch mode** | Work in headless mode or watch the agent in a visible browser. |
@@ -221,17 +221,23 @@ The setting is signed with a key derived from your vault key, so editing the fil
 
 ### Approve from Claude Code, or from your phone
 
-By default the confirmation is a dialog on the computer Hallpass runs on. If you use Claude Code, you can have it ask you there instead:
+By default the confirmation is a dialog on the computer Hallpass runs on. If you use Claude Code, you can have it ask you there instead. Setup, in your own terminal:
 
 ```bash
-hallpass approvals client            # in your own terminal; add --for 30d for a time limit
-hallpass approvals native            # back to the desktop dialog
+npm i -g hallpass-browser
+hallpass install --for claude        # the skill (skip this and the next step if you use the Claude Code plugin)
+hallpass mcp-config --for claude     # prints one "claude mcp add ..." command: run it, it connects all your projects
+hallpass approvals client            # add --for 30d for a time limit; undo: hallpass approvals native
+hallpass doctor                      # says so if Claude Code cannot ask you yet
 ```
+
+Then restart open Claude Code sessions, and turn on Remote Control if you want the prompt on your phone.
 
 A risky click or upload then pauses, and Claude Code shows its own permission prompt with the button and the site, for example `click: delete account` on `https://example.com/settings`, and which saved login's session it is. With [Remote Control](https://code.claude.com/docs/en/remote-control) on, the prompt is also on your phone. After you allow it, Hallpass checks that the page, the button and the files are still the same and runs the action once.
 
 - **Needs** Claude Code 2.1.246 or newer. Approving by phone also needs Remote Control, which does not work with an API key or when `ANTHROPIC_BASE_URL` points to a proxy; the prompt then appears only on the computer.
-- **Unchanged:** other AI tools (Codex, Gemini CLI, Cursor, ...), `hallpass do` in a shell, keystrokes, drags and stored-login approvals still use the desktop dialog. There is no "Allow for 1 hour" in the Claude Code prompt.
+- **Only the hallpass MCP server can ask in Claude Code,** so it must be connected in every project where you use Hallpass. `hallpass do` cannot ask in Claude Code, so when Claude Code runs it for a risky action, nothing runs, no dialog opens, and Claude is told to use the MCP tool.
+- **Unchanged:** other AI tools (Codex, Gemini CLI, Cursor, ...), `hallpass do` from any other shell, keystrokes, drags and stored-login approvals still use the desktop dialog. There is no "Allow for 1 hour" in the Claude Code prompt.
 - **The trade-off:** Hallpass then relies on the app's word that you approved. An agent that can run shell commands could pretend to be the app, which it cannot do with the desktop dialog. Keep the default if that matters to you, and merge the rules from `hallpass harden` if you turn this on. See [SECURITY.md](SECURITY.md).
 
 ### Add a credential (optional, for hands-free logins)

@@ -82,7 +82,7 @@ export function mcpConfig(target, { npx = false } = {}) {
   const server = npx ? { command: 'npx', args: ['-y', 'hallpass-browser', 'mcp'] } : { command: 'node', args: [script, 'mcp'] };
   const std = (file, extra = '') => ({ file, format: 'json', snippet: { mcpServers: { hallpass: server } }, note: `Merge into ${file}.${extra}` });
   const cfg = {
-    claude: { command: npx ? 'claude mcp add hallpass -- npx -y hallpass-browser mcp' : `claude mcp add hallpass -- node "${script}" mcp`, note: 'Run once in a terminal (Claude Code). For Claude Desktop use the JSON in claude_desktop_config.json: { "mcpServers": { "hallpass": { "command": "node", "args": ["<script>", "mcp"] } } }' },
+    claude: { command: npx ? 'claude mcp add --scope user hallpass -- npx -y hallpass-browser mcp' : `claude mcp add --scope user hallpass -- node "${script}" mcp`, note: 'Run once in a terminal (Claude Code). For Claude Desktop use the JSON in claude_desktop_config.json: { "mcpServers": { "hallpass": { "command": "node", "args": ["<script>", "mcp"] } } }' },
     cursor: std('~/.cursor/mcp.json (or .cursor/mcp.json in a project)'),
     gemini: std('~/.gemini/settings.json', ' Or install it as a Gemini CLI extension: gemini extensions install <repo-url> (bundles the skill and this server).'),
     antigravity: std('~/.gemini/config/mcp_config.json (global, IDE and CLI) or .agents/mcp_config.json (this workspace)', ' Same file Settings > Customizations > Installed MCP Servers edits. Use absolute paths: variable expansion is not documented.'),
@@ -92,5 +92,18 @@ export function mcpConfig(target, { npx = false } = {}) {
   };
   if (!cfg[target]) throw new Error(`unknown target "${target}". Choose: ${Object.keys(cfg).join(', ')}`);
   return { target, ...cfg[target] };
+}
+/**
+ * Can Claude Code reach the hallpass MCP server from every project? Without it, approvals cannot be asked in Claude Code. Read-only, and
+ * user-level settings only: a server or a deny rule in one project's own files is not seen. null = yes, otherwise what is wrong.
+ */
+export function claudeMcpProblem({ home = process.env.HALLPASS_TARGET_HOME || os.homedir() } = {}) {
+  const read = (...p) => { try { return JSON.parse(fs.readFileSync(path.join(home, ...p), 'utf8')) || {}; } catch { return {}; } };
+  const settings = read('.claude', 'settings.json');
+  const plugin = Object.entries(settings.enabledPlugins || {}).some(([k, v]) => v === true && k.startsWith('hallpass-browser@'));
+  if (!plugin && !read('.claude.json').mcpServers?.hallpass) return `the hallpass MCP server is not set up for all your projects, so Claude Code cannot ask there. Run: ${mcpConfig('claude').command}   then restart open Claude Code sessions`;
+  const deny = settings.permissions?.deny;
+  if (Array.isArray(deny) && deny.some((r) => /^mcp__(plugin_hallpass-browser_)?hallpass(__(\*|browser|hallpass_open|hallpass_approve))?$/.test(r))) return 'deny rules in ~/.claude/settings.json block the hallpass MCP tools, so Claude Code cannot ask. Remove the mcp__...hallpass... entries from permissions.deny';
+  return null;
 }
 export const MCP_TARGETS = ['claude', 'cursor', 'gemini', 'antigravity', 'windsurf', 'vscode', 'codex'];

@@ -21,7 +21,7 @@ import { status as updateStatus, refreshIfStale } from './update.mjs';
 import { parseOrigin } from './origin.mjs';
 import { fetchPage } from './fetch.mjs';
 import { resetOutcome, lastOutcome } from './ui.mjs';
-import { ASK_PERSON_META, clientAsksPerson, getApprovals, describeApprovals, pauseAction, takePending, cancelPending } from './approvals.mjs';
+import { ASK_PERSON_META, CLIENT_TIP,clientAsksPerson, getApprovals, describeApprovals, pauseAction, takePending, cancelPending } from './approvals.mjs';
 export { guardBrowser };
 import { profilesDir } from './paths.mjs';
 
@@ -239,7 +239,7 @@ export async function callTool(name, a = {}) {
     case 'hallpass_list': return text({ entries: vault.list() });
     case 'browser': {
       resetOutcome();
-      const r = runBrowser({ session: a.session, command: a.command }, { defer: clientApproves() ? pauseAction : null }); // guard + read-only + irreversible-action gate
+      const r = runBrowser({ session: a.session, command: a.command }, { defer: clientApproves() ? pauseAction : null, tip: clientAsks && !clientApproves() ? CLIENT_TIP : null }); // guard + read-only + irreversible-action gate
       const unseen = r.isError && ['timeout', 'no_ui'].includes(lastOutcome()?.reason);
       return text(r.text + (unseen && clientAsks && !clientApproves() ? AWAY_HINT : ''), r.isError);
     }
