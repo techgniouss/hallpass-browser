@@ -143,3 +143,39 @@ test('MCP: the approve tool is offered to Claude Code only, carries the flag, an
   assert.equal(other.list.some((x) => x.name === 'hallpass_approve'), false);
   for (const r of [cc, other]) { assert.equal(r.call.isError, true); assert.match(r.call.content[0].text, /not turned on/); }
 });
+
+test('doctor and install tell a new user what is missing before Claude Code can ask', skipKs, async () => {
+  const { claudeMcpProblem } = await import('../src/install.mjs');
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'hp-claude-home-'));
+  const put = (rel, o) => { fs.mkdirSync(path.dirname(path.join(home, rel)), { recursive: true }); fs.writeFileSync(path.join(home, rel), JSON.stringify(o)); };
+  const run = (...args) => JSON.parse(spawnSync(process.execPath, [BIN, ...args], { encoding: 'utf8', env: { ...env, HALLPASS_TARGET_HOME: home } }).stdout);
+  const inDoctor = () => run('doctor').checks.find((c) => c.name === 'approvals in Claude Code');
+
+  assert.match(run('install', '--for', 'claude').next, /claude mcp add --scope user hallpass .*hallpass approvals client/);
+  assert.equal(inDoctor(), undefined, 'nothing to say while the desktop dialog is used');
+  P.setClientApprovals();
+  try {
+    assert.equal(inDoctor().ok, false);
+    assert.match(inDoctor().detail, /claude mcp add --scope user hallpass/);
+    put('.claude.json', { mcpServers: { hallpass: { command: 'node' } } });
+    assert.equal(inDoctor(), undefined, 'connected');
+    for (const rule of ['mcp__hallpass', 'mcp__hallpass__*', 'mcp__hallpass__browser', 'mcp__plugin_hallpass-browser_hallpass__hallpass_open']) {
+      put('.claude/settings.json', { permissions: { deny: [rule] } });
+      assert.match(claudeMcpProblem({ home }), /deny rules/, rule);
+    }
+    put('.claude.json', {});
+    put('.claude/settings.json', { enabledPlugins: { 'hallpass-browser@hallpass-browser': true }, permissions: { deny: ['mcp__hallpass__hallpass_list'] } });
+    assert.equal(claudeMcpProblem({ home }), null, 'the plugin brings the server');
+    put('.claude/settings.json', { enabledPlugins: { 'hallpass-browser@hallpass-browser': false } });
+    assert.match(claudeMcpProblem({ home }), /not set up/, 'plugin switched off');
+  } finally { P.clearApprovals(); }
+});
+
+test('the desktop dialog tells Claude Code users about approving there, only while it is off', skipKs, () => {
+  P.clearApprovals();
+  assert.match(P.shellTip({ CLAUDECODE: '1' }), /hallpass approvals client/);
+  assert.equal(P.shellTip({}), null, 'other tools cannot use it');
+  assert.equal(P.shellRedirect({ CLAUDECODE: '1' }), null);
+  P.setClientApprovals();
+  try { assert.equal(P.shellTip({ CLAUDECODE: '1' }), null); assert.equal(P.shellRedirect({ CLAUDECODE: '1' }), P.USE_MCP); } finally { P.clearApprovals(); }
+});

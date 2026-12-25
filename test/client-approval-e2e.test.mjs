@@ -1,7 +1,7 @@
 // Approving in the AI client, end to end: a real browser, and an MCP client that says it is Claude Code.
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -194,5 +194,27 @@ test('uploads: the approved file goes through; a file edited meanwhile does not'
     assert.equal(r.isError, true, 'a different file input now has that id'); assert.match(r.text, CHANGED);
     const many = Array.from({ length: 9 }, (_, i) => { const x = path.join(FILES, `s${i}.png`); fs.writeFileSync(x, 'data-data'); return x; });
     assert.match((await c.do('upload', '#f', ...many)).text, /Blocked: Not approved/, 'more files than the prompt lists');
+  } finally { await c.done(); }
+});
+
+test('"hallpass do" inside Claude Code sends risky actions to the MCP tool instead of opening a dialog', opt, async () => {
+  setClientApprovals();
+  const f = path.join(FILES, 'cli.aab'); fs.writeFileSync(f, 'build');
+  const c = await client();
+  const shell = (CLAUDECODE, ...command) => spawnSync(process.execPath, [BIN, 'do', c.session, ...command], { encoding: 'utf8', env: { ...process.env, HALLPASS_HOME: HOME, HALLPASS_NO_UI: '1', HALLPASS_NO_UPDATE_CHECK: '1', CLAUDECODE } });
+  try {
+    await c.open('danger');
+    const r = shell('1', 'click', '#del');
+    assert.equal(r.status, 1); assert.match(r.stdout, /Not run, and the user was not asked/); assert.match(r.stdout, /mcp__hallpass__browser/);
+    assert.equal(shell('1', 'click', '#next').status, 0, 'harmless clicks still work');
+    assert.match(shell('', 'click', '#del').stdout, /Blocked: Not approved/, 'outside Claude Code: the native dialog');
+    assert.ok(!/DELETED/.test(await c.title()));
+    assert.equal(paused(await c.do('click', '#del')).action, 'click: Delete account', 'the same session works through MCP');
+    clearApprovals();
+    assert.match(shell('1', 'click', '#del').stdout, /Blocked: Not approved/, 'setting off: the native dialog');
+    setClientApprovals();
+    await c.open('play');
+    assert.match(shell('1', 'upload', '#f', f).stdout, /mcp__hallpass__browser/);
+    assert.ok(!(await c.do('get', 'text', '#o')).text.includes('cli.aab'), 'nothing uploaded');
   } finally { await c.done(); }
 });

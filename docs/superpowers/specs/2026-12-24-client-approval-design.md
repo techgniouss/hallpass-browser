@@ -16,7 +16,8 @@ or answer it, so the action times out. They should be able to approve it where t
 
 ## Non-goals
 
-- Stored-login approvals (`--require-approval`), `hallpass do` in a shell, and the "Allow for 1 hour" choice: all stay native.
+- Stored-login approvals (`--require-approval`), `hallpass do` in a shell, and the "Allow for 1 hour" choice: all stay native. (Changed
+  2026-12-25: with the setting on, `hallpass do` run by Claude Code opens no dialog; it sends the agent to the MCP tool.)
 - Codex and other clients: no documented way to force a person to answer there, so they keep the native dialog until tested.
 - A push service of our own (Telegram, ntfy).
 

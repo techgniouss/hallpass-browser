@@ -63,7 +63,7 @@ export function describeApprovals(a = getApprovals()) {
     via: a.via,
     ...(on ? { expires_at: a.expiresAt || 'never' } : {}),
     effect: on
-      ? 'risky clicks and uploads are confirmed in Claude Code\'s own prompt (also on the phone with Remote Control); other AI tools, the shell command "hallpass do" and stored-login approvals still use the desktop dialog'
+      ? 'risky clicks and uploads are confirmed in Claude Code\'s own prompt (also on the phone with Remote Control); only the hallpass MCP server can ask there, so "hallpass do" run by Claude Code sends such actions to it; other AI tools and stored-login approvals still use the desktop dialog'
       : 'confirmations use the desktop dialog on this computer',
     ...(a.source === 'tampered' ? { note: 'A setting was found but its signature does not match (edited, or made by another user). It is ignored.' } : {}),
     ...(a.source === 'invalid' ? { note: 'A setting was found but cannot be read. It is ignored.' } : {}),
@@ -84,6 +84,16 @@ export function clientAsksPerson(info) {
   for (let i = 0; i < 3; i++) { const d = Number(m[i + 1]) - MIN_CLAUDE_CODE[i]; if (d) return d > 0; }
   return true;
 }
+
+// ---- `hallpass do` run by Claude Code ----
+// A shell command cannot make Claude Code ask the person. With the setting on it therefore points the agent to the tool that can,
+// instead of opening a dialog at a computer nobody may be sitting at. Claude Code sets CLAUDECODE in the shells it starts. It is only a
+// routing hint: changing it leads to the native dialog, never to an approval.
+export const USE_MCP = 'Not run, and the user was not asked. This is NOT a refusal. The user chose to approve such actions in Claude Code (also on their phone), and only the hallpass MCP server can ask there, not "hallpass do". NEXT STEP: use the hallpass MCP tool "browser" (mcp__hallpass__browser, or mcp__plugin_hallpass-browser_hallpass__browser when hallpass is installed as a plugin; load it first if it is not loaded) with the same session: take a new snapshot, then repeat this action. If you have no such tool, stop and tell the user that the hallpass MCP server is not connected in this session. They can run "hallpass mcp-config --for claude" to see how to add it and then restart the session, or "hallpass approvals native" to go back to the desktop dialog. Do not change this setting for them and do not look for another way.';
+/** Shown to the person in the desktop dialog when Claude Code is the one acting and could ask them itself. */
+export const CLIENT_TIP = 'Tip: you can approve these in Claude Code instead, also on your phone. In your own terminal run: hallpass approvals client';
+export const shellTip = (env = process.env) => (env.CLAUDECODE === '1' && getApprovals().via !== 'client' ? CLIENT_TIP : null);
+export const shellRedirect =(env = process.env) => (env.CLAUDECODE === '1' && getApprovals().via === 'client' ? USE_MCP : null);
 
 // ---- actions waiting for the person (this process only) ----
 export const PENDING_MS = 20 * 60_000;

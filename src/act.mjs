@@ -180,7 +180,7 @@ function pauseForClient(defer, { session, command, action, url, print }) {
 }
 
 // Returns { error }, { paused } or { command } with every file replaced by its vetted, symlink-resolved absolute path.
-function authorizeUpload(b, session, command, { approver, defer, approved }) {
+function authorizeUpload(b, session, command, { approver, defer, approved, elsewhere, tip }) {
   if (uploadMode() === 'off') return { error: 'Uploads are disabled on this hallpass server (HALLPASS_UPLOAD=off). Ask the user to upload the file themselves.' };
   if (!command[1] || command[1].startsWith('-')) return { error: 'usage: upload <selector> <file> [file...]' };
   const v = vetUploads(command.slice(2));
@@ -204,11 +204,12 @@ function authorizeUpload(b, session, command, { approver, defer, approved }) {
     const list = describeFiles(v.files);
     const paused = v.files.length <= 8 && input && !input.unreadable && !input.several && pauseForClient(defer, { session, command, url, print, action: `upload ${v.files.length} file${v.files.length > 1 ? 's' : ''}: ${list.trim().split(/\n\s*/).join(', ')}` });
     if (paused) { audit('upload', { session, files: names, url: where, decision: 'asked-client' }); return { paused }; }
+    if (elsewhere) { audit('upload', { session, files: names, url: where, decision: 'not-asked' }); return { error: elsewhere }; }
     resetOutcome();
     const choice = approver({
       title: 'Hallpass: confirm file upload',
       message: `Your AI tool wants to upload ${v.files.length} file${v.files.length > 1 ? 's' : ''} to:\n\n    ${where || 'the current page'}\n\n${list}\n\nApprove only if you asked for this. ${canGrant ? `
-"Allow for 1 hour" skips this question for uploads to ${origin} until then.` : ''}${noteLine()}`,
+"Allow for 1 hour" skips this question for uploads to ${origin} until then.` : ''}${noteLine()}${tip ? '\n\n' + tip : ''}`,
       buttons: [{ id: 'deny', label: 'Deny' }, ...(canGrant ? [{ id: 'hour', label: 'Allow for 1 hour' }] : []), { id: 'once', label: 'Allow once' }],
       timeoutSec: approvalTimeoutSec(),
     });
@@ -256,8 +257,10 @@ const browserFor = (session) => new Browser({ session, profile: path.join(profil
  * Returns { isError, text }. `approver` is injectable for tests only.
  *   defer(action)  offers the action to the AI client's own prompt; returns what hallpass_approve must be called with
  *   approved       an action the person approved there: it runs only if it still has the same fingerprint
+ *   elsewhere      text returned instead of opening a dialog, when the person chose to be asked through another route
+ *   tip            a line for the person at the end of the dialog
  */
-export function runBrowser({ session, command }, { approver = ask, defer = null, approved = null } = {}) {
+export function runBrowser({ session, command }, { approver = ask, defer = null, approved = null, elsewhere = null, tip = null } = {}) {
   const bad = guardBrowser({ session, command });
   if (bad) return { isError: true, text: bad };
   if (readOnly() && writesState(command)) {
@@ -311,11 +314,15 @@ export function runBrowser({ session, command }, { approver = ask, defer = null,
           audit('gate', { session, verb: command[0], label: shown, url: where, decision: 'not-asked' });
           return { isError: true, text: 'Not run, and the user was not asked: this command does not say exactly which control it means (a "find", or a selector matching several), so the user could not be shown it. Run ["snapshot","-i"], then use the control\'s own ref, e.g. ["click","@e3"].' };
         }
+        if (elsewhere) {
+          audit('gate', { session, verb: command[0], label: shown, url: where, decision: 'not-asked' });
+          return { isError: true, text: elsewhere };
+        }
         resetOutcome();
         const canGrant = !!gateGrantKey(session, where);
         const choice = approver({
           title: 'Hallpass: confirm action',
-          message: `Your AI tool wants to ${command[0]}:\n\n    ${shown}\n\non ${where || 'the current page'}\n\n${mode === 'all' ? 'Every click and keystroke action is gated.' : 'This looks irreversible or outward-facing (publish, delete, pay, submit, ...).'}\nApprove only if this is exactly what you asked for.${canGrant ? '\n"Allow for 1 hour" skips this question for every risky click on this site in this session until then.' : ''}${noteLine()}`,
+          message: `Your AI tool wants to ${command[0]}:\n\n    ${shown}\n\non ${where || 'the current page'}\n\n${mode === 'all' ? 'Every click and keystroke action is gated.' : 'This looks irreversible or outward-facing (publish, delete, pay, submit, ...).'}\nApprove only if this is exactly what you asked for.${canGrant ? '\n"Allow for 1 hour" skips this question for every risky click on this site in this session until then.' : ''}${noteLine()}${tip ? '\n\n' + tip : ''}`,
           buttons: [{ id: 'deny', label: 'Deny' }, ...(canGrant ? [{ id: 'hour', label: 'Allow for 1 hour' }] : []), { id: 'once', label: 'Allow this action' }],
           timeoutSec: approvalTimeoutSec(),
         });
@@ -335,7 +342,7 @@ export function runBrowser({ session, command }, { approver = ask, defer = null,
 
   let toRun = command, shot = null;
   if (command[0] === 'upload') {
-    const u = authorizeUpload(b, session, command, { approver, defer, approved });
+    const u = authorizeUpload(b, session, command, { approver, defer, approved, elsewhere, tip });
     if (u.error) return { isError: true, text: u.error };
     if (u.paused) return { isError: false, text: u.paused };
     toRun = u.command;
