@@ -1,23 +1,22 @@
 # Hallpass Browser download analytics
 
-Collected 2026-12-27T14:38:48.974Z · npm data through 2026-12-26 UTC.
+Collected 2026-12-28T17:54:01.842Z · npm data through 2026-12-27 UTC.
 
 | Source | Weekly | Monthly |
 |---|---:|---:|
-| npm aggregate | 267 | 1,144 |
-| npm daily sum (same dates) | 267 | 1,144 |
-| Shields.io (rounded display) | 267/week | 1.1k/month |
-| Humanloads (estimated installs, not downloads) | ≈ 39 | — |
+| npm aggregate | 287 | 1,124 |
+| npm daily sum (same dates) | 287 | 1,124 |
+| Shields.io (rounded display) | 287/week | 1.1k/month |
+| Humanloads (estimated installs, not downloads) | ≈ 48 | — |
 
-Lifetime downloads: **2,852** (complete coverage only).
-Observed total: 2,852; missing days: 0.
+Lifetime downloads: **2,872** (complete coverage only).
+Observed total: 2,872; missing days: 0.
 
-Weekly npm window: 2026-12-20–2026-12-26; monthly: 2026-11-27–2026-12-26.
+Weekly npm window: 2026-12-21–2026-12-27; monthly: 2026-11-28–2026-12-27.
 
 ## Last 30 recorded days
 
 ~~~text
-2026-11-27      40  █████
 2026-11-28     233  ██████████████████████████████
 2026-11-29      24  ███
 2026-11-30      23  ███
@@ -47,23 +46,24 @@ Weekly npm window: 2026-12-20–2026-12-26; monthly: 2026-11-27–2026-12-26.
 2026-12-24      13  ██
 2026-12-25     210  ███████████████████████████
 2026-12-26      28  ████
+2026-12-27      20  ███
 ~~~
 
 ## Versions (npm last-week endpoint)
 
 | Version | Downloads |
 |---|---:|
-| 1.10.0 | 194 |
-| 1.9.0 | 36 |
-| 1.8.0 | 16 |
-| 1.5.1 | 5 |
-| 1.6.3 | 4 |
-| 1.7.0 | 4 |
-| 0.0.0-stage | 3 |
-| 1.6.2 | 2 |
-| 1.5.0 | 1 |
-| 1.6.0 | 1 |
-| 1.6.1 | 1 |
+| 1.10.0 | 201 |
+| 1.9.0 | 38 |
+| 1.8.0 | 17 |
+| 1.5.1 | 7 |
+| 0.0.0-stage | 5 |
+| 1.6.3 | 5 |
+| 1.7.0 | 5 |
+| 1.6.2 | 3 |
+| 1.5.0 | 2 |
+| 1.6.0 | 2 |
+| 1.6.1 | 2 |
 
 ## Data quality
 
