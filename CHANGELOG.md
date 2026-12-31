@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.11.0 (fewer desktop dialogs, allow for 1 hour from Claude Code)
+
+Added
+- **Allow for 1 hour from Claude Code.** New MCP tool `hallpass_approve_hour`: say "allow it for an hour" and the prompt shows what the hour covers. Clicks: lesser risky ones on that site in that login (publish, submit, send, delete, remove, revoke, deactivate, pay and the like still ask every time). Uploads: that site. It counts only while `approvals client` is on.
+- `hallpass_access` shows which client hallpass is talking to and whether it can ask you. The audit log records `why` the desktop dialog was used although you chose Claude Code.
+
+Fixed
+- With `approvals client` on, fewer actions fall back to the desktop dialog: an upload or click whose control hallpass cannot read (old ref, selector matching nothing) is now sent back to the agent, and nobody is asked. An upload selector matching several file inputs is confirmed in Claude Code, which says the first one gets the files. Uploads of more than eight files, or with long names, are confirmed in Claude Code with every file listed.
+
 ## 1.10.0 (approve from Claude Code, on the PC or the phone)
 
 Added

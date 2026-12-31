@@ -103,7 +103,7 @@ export function claudeMcpProblem({ home = process.env.HALLPASS_TARGET_HOME || os
   const plugin = Object.entries(settings.enabledPlugins || {}).some(([k, v]) => v === true && k.startsWith('hallpass-browser@'));
   if (!plugin && !read('.claude.json').mcpServers?.hallpass) return `the hallpass MCP server is not set up for all your projects, so Claude Code cannot ask there. Run: ${mcpConfig('claude').command}   then restart open Claude Code sessions`;
   const deny = settings.permissions?.deny;
-  if (Array.isArray(deny) && deny.some((r) => /^mcp__(plugin_hallpass-browser_)?hallpass(__(\*|browser|hallpass_open|hallpass_approve))?$/.test(r))) return 'deny rules in ~/.claude/settings.json block the hallpass MCP tools, so Claude Code cannot ask. Remove the mcp__...hallpass... entries from permissions.deny';
+  if (Array.isArray(deny) && deny.some((r) => /^mcp__(plugin_hallpass-browser_)?hallpass(__(\*|browser|hallpass_open|hallpass_approve|hallpass_approve_hour))?$/.test(r))) return 'deny rules in ~/.claude/settings.json block the hallpass MCP tools, so Claude Code cannot ask. Remove the mcp__...hallpass... entries from permissions.deny';
   return null;
 }
 export const MCP_TARGETS = ['claude', 'cursor', 'gemini', 'antigravity', 'windsurf', 'vscode', 'codex'];

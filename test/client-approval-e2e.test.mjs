@@ -35,7 +35,7 @@ async function client(info = { name: 'claude-code', version: '2.1.357' }, env = 
   const rpc = (method, params) => new Promise((res) => { const n = id++; waiters.set(n, res); p.stdin.write(JSON.stringify({ jsonrpc: '2.0', id: n, method, params }) + '\n'); });
   await rpc('initialize', { protocolVersion: '2025-03-26', capabilities: {}, clientInfo: info });
   const call = async (name, args) => { const r = (await rpc('tools/call', { name, arguments: args })).result; return { isError: r.isError, text: r.content[0].text }; };
-  const c = { approve: (args) => call('hallpass_approve', args) };
+  const c = { approve: (args) => call('hallpass_approve', args), approveHour: (args) => call('hallpass_approve_hour', args), access: async () => JSON.parse((await call('hallpass_access', {})).text) };
   c.open = async (page) => { const o = JSON.parse((await call('hallpass_open', { url: `http://127.0.0.1:${port}/${page}/app` })).text); assert.equal(o.status, 'logged_in', JSON.stringify(o)); c.name = o.name; c.session = o.session; };
   c.do = (...command) => call('browser', { session: c.session, command });
   c.title = async () => (await c.do('get', 'title')).text;
@@ -193,7 +193,9 @@ test('uploads: the approved file goes through; a file edited meanwhile does not'
     r = await c.approve(p);
     assert.equal(r.isError, true, 'a different file input now has that id'); assert.match(r.text, CHANGED);
     const many = Array.from({ length: 9 }, (_, i) => { const x = path.join(FILES, `s${i}.png`); fs.writeFileSync(x, 'data-data'); return x; });
-    assert.match((await c.do('upload', '#f', ...many)).text, /Blocked: Not approved/, 'more files than the prompt lists');
+    const listed = paused(await c.do('upload', '#f', ...many));
+    assert.match(listed.action, /^upload 9 files: /);
+    for (let i = 0; i < 9; i++) assert.ok(listed.action.includes(`s${i}.png`), 'every file is named');
   } finally { await c.done(); }
 });
 
@@ -216,5 +218,81 @@ test('"hallpass do" inside Claude Code sends risky actions to the MCP tool inste
     await c.open('play');
     assert.match(shell('1', 'upload', '#f', f).stdout, /mcp__hallpass__browser/);
     assert.ok(!(await c.do('get', 'text', '#o')).text.includes('cli.aab'), 'nothing uploaded');
+  } finally { await c.done(); }
+});
+
+const hourArgs = (r) => JSON.parse(r.text.split('\n').filter((l) => l.startsWith('{'))[1]);
+const addButtons = (c) => c.pageChanges(`document.body.insertAdjacentHTML('beforeend', '<button id=inv type=button>Invite teammate</button><button id=inv2 type=button>Invite another</button><button id=rm type=button>Remove member</button><button id=rv type=button>Revoke key</button><button id=da type=button>Deactivate user</button>'); 1`);
+
+test('a control or file input hallpass cannot pin down is sent back, never to the desktop dialog', opt, async () => {
+  setClientApprovals();
+  const f = path.join(FILES, 'gap.aab'); fs.writeFileSync(f, 'build');
+  const c = await client();
+  try {
+    await c.open('danger');
+    for (const command of [['click', '@e999'], ['click', '#gone']]) {
+      const r = await c.do(...command);
+      assert.equal(r.isError, true); assert.match(r.text, /user was not asked/, command.join(' ')); assert.match(r.text, /snapshot/);
+    }
+    const none = await c.do('upload', '#no-such-input', f);
+    assert.equal(none.isError, true); assert.match(none.text, /user was not asked/);
+    // several inputs: the browser fills the first one, so ask and say so (there may be no selector that singles one out)
+    c.pageChanges(`document.body.insertAdjacentHTML('beforeend', '<input type=file class=many><input type=file class=many>'); 1`);
+    let p = paused(await c.do('upload', 'input.many', f));
+    assert.match(p.action, /into the first of 2 matching file inputs/);
+    c.pageChanges(`document.body.insertAdjacentHTML('beforeend', '<input type=file class=many>'); 1`);
+    assert.match((await c.approve(p)).text, CHANGED, 'the number of inputs changed');
+    p = paused(await c.do('upload', 'input.many', f));
+    assert.equal((await c.approve(p)).isError, false);
+  } finally { await c.done(); }
+});
+
+test('"allow for 1 hour" from Claude Code covers lesser clicks only, and only while the setting is on', opt, async () => {
+  setClientApprovals();
+  const c = await client();
+  try {
+    await c.open('danger');
+    addButtons(c);
+    assert.ok(!(await c.do('click', '#del')).text.includes('hallpass_approve_hour'), 'no hour for a delete');
+    for (const id of ['#rm', '#rv', '#da']) assert.ok(!paused(await c.do('click', id)).covers && !(await c.do('click', id)).text.includes('hallpass_approve_hour'), `no hour for ${id}`);
+
+    const first = await c.do('click', '#inv');
+    const once = paused(first), hour = hourArgs(first);
+    assert.deepEqual(Object.keys(once).sort(), ['action', 'id', 'session', 'site']);
+    assert.match(hour.covers, /1 hour/);
+    assert.equal((await c.approveHour({ ...hour, covers: 'everything, forever' })).isError, true, 'the scope shown must be exact');
+
+    const r = await c.approveHour(hourArgs(await c.do('click', '#inv')));
+    assert.equal(r.isError, false, r.text);
+    assert.ok(!(await c.do('click', '#inv2')).text.startsWith('PAUSED'), 'covered for an hour');
+    paused(await c.do('click', '#del'));
+    paused(await c.do('click', '#rm'));
+    const log = readLog({ tail: 200 }).filter((x) => x.event === 'gate').map((x) => x.decision);
+    assert.ok(log.includes('allowed-client-hour') && log.includes('allowed-grant-client'), log.join());
+
+    clearApprovals();
+    assert.match((await c.do('click', '#inv')).text, /Blocked: Not approved/, 'setting off: the grant no longer counts');
+    setClientApprovals();
+    paused(await c.do('click', '#inv')); // turning it on again does not bring the hour back
+  } finally { await c.done(); }
+});
+
+test('"allow for 1 hour" for uploads, and the log says why the desktop dialog was used', opt, async () => {
+  setClientApprovals();
+  const f = path.join(FILES, 'hour.aab'); fs.writeFileSync(f, 'build');
+  let c = await client();
+  try {
+    await c.open('play');
+    const r = await c.approveHour(hourArgs(await c.do('upload', '#f', f)));
+    assert.equal(r.isError, false, r.text);
+    assert.ok(!(await c.do('upload', '#f', f)).text.startsWith('PAUSED'), 'covered for an hour');
+    assert.equal((await c.access()).client.can_ask_you, true);
+  } finally { await c.done(); }
+  c = await client({ name: 'claude-code', version: '2.1.245' });
+  try {
+    await c.open('danger');
+    await c.do('click', '#del');
+    assert.equal(readLog({ tail: 50 }).filter((x) => x.event === 'gate').at(-1).why, 'client-cannot-ask');
+    assert.deepEqual((await c.access()).client, { name: 'claude-code', version: '2.1.245', can_ask_you: false });
   } finally { await c.done(); }
 });

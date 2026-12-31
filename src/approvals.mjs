@@ -14,6 +14,7 @@ import { home } from './paths.mjs';
 import { masterKey } from './keystore.mjs';
 import { audit } from './audit.mjs';
 import { abSession } from './ab.mjs';
+import { revokeSiteGrants } from './grants.mjs';
 
 const file = () => path.join(home(), 'approvals.json');
 const sign = (d) => {
@@ -36,6 +37,9 @@ export function getApprovals({ now = Date.now() } = {}) {
   return { via: 'client', expiresAt: d.expiresAt || null, source: 'file' };
 }
 
+// An hour given through the client ends when the person changes the setting, and does not come back.
+const endClientHours = () => { for (const kind of ['gateclient', 'uploadclient']) revokeSiteGrants(kind); };
+
 /** Person-only (the CLI enforces a terminal). */
 export function setClientApprovals({ ttlMs = null, now = Date.now() } = {}) {
   const d = { v: 1, via: 'client', expiresAt: ttlMs ? new Date(now + ttlMs).toISOString() : null, setAt: new Date(now).toISOString() };
@@ -45,6 +49,7 @@ export function setClientApprovals({ ttlMs = null, now = Date.now() } = {}) {
   const tmp = file() + '.tmp';
   fs.writeFileSync(tmp, JSON.stringify(d, null, 2), { mode: 0o600 });
   fs.renameSync(tmp, file());
+  endClientHours();
   audit('approvals', { via: 'client', expires: d.expiresAt || 'never' });
   return getApprovals({ now });
 }
@@ -52,6 +57,7 @@ export function setClientApprovals({ ttlMs = null, now = Date.now() } = {}) {
 export function clearApprovals() {
   const had = getApprovals().via === 'client';
   try { fs.rmSync(file()); } catch { /* none */ }
+  endClientHours();
   if (had) audit('approvals', { via: 'native' });
   return getApprovals();
 }
@@ -97,7 +103,7 @@ export const shellRedirect =(env = process.env) => (env.CLAUDECODE === '1' && ge
 
 // ---- actions waiting for the person (this process only) ----
 export const PENDING_MS = 20 * 60_000;
-const pending = new Map(); // id -> { session, command, fingerprint, action, site, exp }
+const pending = new Map(); // id -> { session, command, fingerprint, action, site, covers?, exp }
 
 /** Text safe to show in a prompt: no control, bidi or zero-width characters that could disguise what it says. */
 export const plainText = (s, instead = '') => String(s ?? '').replace(/[\s\u2028\u2029]+/g, ' ').replace(/[\p{C}\p{Default_Ignorable_Code_Point}]/gu, instead).replace(/ +/g, ' ').trim();
@@ -106,7 +112,8 @@ export function pauseAction(p, now = Date.now()) {
   const id = crypto.randomBytes(6).toString('hex');
   cancelPending(p.session); // one question per session at a time
   pending.set(id, { ...p, exp: now + PENDING_MS });
-  return { id, action: p.action, site: p.site, session: p.session }; // the session tells which login: a site can have several accounts
+  // The session tells which login: a site can have several accounts. `covers` is set only when 1 hour may be offered.
+  return { id, action: p.action, site: p.site, session: p.session, ...(p.covers ? { covers: p.covers } : {}) };
 }
 
 /** Another command in the session (or a login change) may alter what the waiting action would hit, so it is dropped. */
@@ -114,13 +121,16 @@ export function cancelPending(session) {
   for (const [id, p] of pending) if (session === undefined || abSession(p.session) === abSession(session)) pending.delete(id);
 }
 
-/** Single use: the entry is gone after this call, whatever it returns. { error } or { item }. */
-export function takePending(args, now = Date.now()) {
+/** Single use: the entry is gone after this call, whatever it returns. { error } or { item }. `hour` = the 1-hour tool. */
+export function takePending(args, now = Date.now(), { hour = false } = {}) {
   const { id, action, site, session, ...extra } = args || {};
+  let covers;
+  if (hour) { covers = extra.covers; delete extra.covers; }
   const p = typeof id === 'string' ? pending.get(id) : undefined;
   if (!p) return { error: 'nothing is waiting under that id. It was already used, or something else cancelled it: another browser command in that session, opening or closing a login, or a restart of hallpass.' };
   pending.delete(id);
   if (now >= p.exp) return { error: `it waited longer than ${PENDING_MS / 60_000} minutes and expired.` };
-  if (Object.keys(extra).length || action !== p.action || site !== p.site || session !== p.session) return { error: 'the text shown to the user was not exactly what hallpass returned.' };
+  if (hour && !p.covers) return { error: 'allowing for an hour was not offered for this action.' };
+  if (Object.keys(extra).length || (hour && covers !== p.covers) || action !== p.action || site !== p.site || session !== p.session) return { error: 'the text shown to the user was not exactly what hallpass returned.' };
   return { item: p };
 }

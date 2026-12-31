@@ -1,6 +1,6 @@
 {
   "name": "hallpass-browser",
-  "version": "1.10.0",
+  "version": "1.11.0",
   "description": "Open-source authentication layer for AI browser agents. Reusable sessions, encrypted credentials, human approvals and MCP integration — without putting passwords in agent prompts.",
   "keywords": ["ai-agent","ai-agents","browser","browser-automation","login","authentication","credentials","credential-management","mcp","mcp-server","agent-browser","agent-security","claude-code","codex","gemini","antigravity","human-in-the-loop","developer-tools","security"],
   "license": "MIT",

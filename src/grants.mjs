@@ -51,6 +51,13 @@ export function writeSiteGrant(kind, scope, now = Date.now()) {
   if (key()) { try { write('site', name, now); return; } catch { /* fall through to memory */ } }
   memory.set(name, now + GRANT_MS);
 }
+/** Every grant of one kind, whatever its site. */
+export function revokeSiteGrants(kind) {
+  for (const name of memory.keys()) if (name.startsWith(kind + '-')) memory.delete(name);
+  let files = [];
+  try { files = fs.readdirSync(stateDir()); } catch { return; }
+  for (const f of files) if (f.startsWith(kind + '-') && f.endsWith('.sgrant')) { try { fs.rmSync(path.join(stateDir(), f)); } catch { /* gone */ } }
+}
 export function revokeSiteGrant(kind, scope) {
   if (!scope) return;
   const name = siteName(kind, scope);

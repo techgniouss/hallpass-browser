@@ -101,6 +101,24 @@ test('a pending action is single use, exact, and expires', () => {
   assert.ok(P.takePending(undefined).error);
 });
 
+test('the 1-hour answer needs the exact scope hallpass offered, and only where it offered one', () => {
+  const offered = { ...item, covers: 'for 1 hour, some clicks' };
+  let p = P.pauseAction(offered);
+  assert.equal(p.covers, offered.covers);
+  assert.ok(P.takePending(p, Date.now(), { hour: true }).item);
+  p = P.pauseAction(offered);
+  const { covers, ...once } = p;
+  assert.ok(P.takePending(once).item, 'allow once takes the four fields');
+  p = P.pauseAction(offered);
+  assert.ok(P.takePending(p).error, 'the plain tool refuses extra text');
+  for (const change of [{ covers: 'everything' }, { covers: undefined }]) {
+    p = P.pauseAction(offered);
+    assert.ok(P.takePending({ ...p, ...change }, Date.now(), { hour: true }).error, JSON.stringify(change));
+  }
+  p = P.pauseAction(item);
+  assert.ok(P.takePending({ ...p, covers }, Date.now(), { hour: true }).error, 'no hour was offered for this one');
+});
+
 test('another command or a newer request in the same session cancels a pending action; other sessions are untouched', () => {
   const a = P.pauseAction(item), b = P.pauseAction({ ...item, session: 'hp-b' });
   P.cancelPending('hp-a');
@@ -140,7 +158,11 @@ test('MCP: the approve tool is offered to Claude Code only, carries the flag, an
   const t = cc.list.find((x) => x.name === 'hallpass_approve');
   assert.equal(t._meta['anthropic/requiresUserInteraction'], true);
   assert.equal(t.annotations.destructiveHint, true);
-  assert.equal(other.list.some((x) => x.name === 'hallpass_approve'), false);
+  assert.equal(other.list.some((x) => x.name.startsWith('hallpass_approve')), false);
+  const hour = cc.list.find((x) => x.name === 'hallpass_approve_hour');
+  assert.equal(hour._meta['anthropic/requiresUserInteraction'], true);
+  assert.match(hour.annotations.title, /1 hour/);
+  assert.ok(hour.inputSchema.required.includes('covers'));
   for (const r of [cc, other]) { assert.equal(r.call.isError, true); assert.match(r.call.content[0].text, /not turned on/); }
 });
 
