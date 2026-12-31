@@ -1,23 +1,22 @@
 # Hallpass Browser download analytics
 
-Collected 2026-12-30T15:15:53.827Z · npm data through 2026-12-29 UTC.
+Collected 2026-12-31T15:22:22.495Z · npm data through 2026-12-30 UTC.
 
 | Source | Weekly | Monthly |
 |---|---:|---:|
-| npm aggregate | 369 | 961 |
-| npm daily sum (same dates) | 369 | 961 |
-| Shields.io (rounded display) | 369/week | 961/month |
-| Humanloads (estimated installs, not downloads) | ≈ 39 | — |
+| npm aggregate | 371 | 944 |
+| npm daily sum (same dates) | 371 | 944 |
+| Shields.io (rounded display) | 371/week | 944/month |
+| Humanloads (estimated installs, not downloads) | ≈ 45 | — |
 
-Lifetime downloads: **2,966** (complete coverage only).
-Observed total: 2,966; missing days: 0.
+Lifetime downloads: **2,972** (complete coverage only).
+Observed total: 2,972; missing days: 0.
 
-Weekly npm window: 2026-12-23–2026-12-29; monthly: 2026-11-30–2026-12-29.
+Weekly npm window: 2026-12-24–2026-12-30; monthly: 2026-12-01–2026-12-30.
 
 ## Last 30 recorded days
 
 ~~~text
-2026-11-30      23  ███
 2026-12-01      24  ███
 2026-12-02      24  ███
 2026-12-03      19  ███
@@ -47,15 +46,16 @@ Weekly npm window: 2026-12-23–2026-12-29; monthly: 2026-11-30–2026-12-29.
 2026-12-27      20  ███
 2026-12-28      67  █████████
 2026-12-29      27  ████
+2026-12-30       6  █
 ~~~
 
 ## Versions (npm last-week endpoint)
 
 | Version | Downloads |
 |---|---:|
-| 1.10.0 | 269 |
-| 1.9.0 | 40 |
-| 1.8.0 | 19 |
+| 1.10.0 | 275 |
+| 1.9.0 | 39 |
+| 1.8.0 | 16 |
 | 1.7.0 | 8 |
 | 0.0.0-stage | 6 |
 | 1.5.1 | 6 |
@@ -68,7 +68,7 @@ Weekly npm window: 2026-12-23–2026-12-29; monthly: 2026-11-30–2026-12-29.
 ## Data quality
 
 - Zero days: 2026-12-20
-- Low days (less than 25% of previous seven recorded days’ median; median at least 10): 2026-11-20, 2026-11-21, 2026-12-06, 2026-12-08, 2026-12-09, 2026-12-21
+- Low days (less than 25% of previous seven recorded days’ median; median at least 10): 2026-11-20, 2026-11-21, 2026-12-06, 2026-12-08, 2026-12-09, 2026-12-21, 2026-12-30
 - Missing days: None reported
 - Request issues: None
 
