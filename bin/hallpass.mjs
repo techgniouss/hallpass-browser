@@ -15,7 +15,7 @@ import { isTTY, ask, askHidden, readAllStdin } from '../src/prompt.mjs';
 import { login, openSite, resume, status, logout, clearState, nameLogin } from '../src/login.mjs';
 import { findBinary, TESTED_AGENT_BROWSER, MIN_AGENT_BROWSER, vanishedHumanPin } from '../src/ab.mjs';
 import { home } from '../src/paths.mjs';
-import { install, mcpConfig, TARGETS, MCP_TARGETS } from '../src/install.mjs';
+import { install, mcpConfig, claudeMcpProblem, TARGETS, MCP_TARGETS } from '../src/install.mjs';
 import { parseExpiry, resetUses, revokeGrant } from '../src/policy.mjs';
 import { audit, readLog, verifyLog } from '../src/audit.mjs';
 import { startCredentialRequest, describeRequest } from '../src/request.mjs';
@@ -25,7 +25,7 @@ import { listSessions, pruneSessions } from '../src/sessions.mjs';
 import { accountsFor, allAccounts, cleanLabel } from '../src/accounts.mjs';
 import { status as updateStatus, checkNow, runUpdate } from '../src/update.mjs';
 import { getAccess, setAccess, clearAccess, describeAccess, parseDuration, normalizeSite, DEFAULT_FULL_TTL } from '../src/access.mjs';
-import { getApprovals, setClientApprovals, clearApprovals, describeApprovals } from '../src/approvals.mjs';
+import { getApprovals, setClientApprovals, clearApprovals, describeApprovals, shellRedirect, shellTip } from '../src/approvals.mjs';
 import { parseRef, resolveRef, SecretUnavailable } from '../src/refs.mjs';
 import { serve } from '../src/mcp.mjs';
 import { fetchPage, obscuraStatus, obscuraHealth, pinObscura, unpinObscura, FORMATS } from '../src/fetch.mjs';
@@ -268,9 +268,11 @@ switch (cmd) {
       'and on your phone when Remote Control is on, instead of a dialog on this computer.\n' +
       'The catch: hallpass then trusts the app\'s word that you approved. An agent that can run shell commands could pretend to be the app\n' +
       'and approve its own action, which it cannot do with the desktop dialog. "hallpass harden" prints rules that make this harder.\n' +
-      `Other AI tools, "hallpass do" and stored logins that ask each time keep the desktop dialog.\nLasts: ${v.for || 'until you run: hallpass approvals native'}.\n\n`);
+      'It needs the hallpass MCP server in every project where you use hallpass: "hallpass mcp-config --for claude" shows how to add it.\n' +
+      `Other AI tools and stored logins that ask each time keep the desktop dialog.\nLasts: ${v.for || 'until you run: hallpass approvals native'}.\n\n`);
     if ((await ask('Type yes to continue: ')).trim().toLowerCase() !== 'yes') usage('cancelled');
-    out({ status: 'set', ...describeApprovals(safe(() => setClientApprovals({ ttlMs }))) });
+    const set = describeApprovals(safe(() => setClientApprovals({ ttlMs }))), gap = claudeMcpProblem();
+    out({ status: 'set', ...set, ...(gap ? { not_working_yet: gap } : {}) });
     break;
   }
   case 'name-login': {
@@ -359,7 +361,7 @@ switch (cmd) {
     const session = args.shift();
     if (args[0] === '--') args.shift();
     if (!session || !args.length) usage('usage: hallpass do <session> <command...>   e.g. hallpass do hp-site-example.com click @e3');
-    const r = runBrowser({ session, command: args });
+    const r = runBrowser({ session, command: args }, { elsewhere: shellRedirect(), tip: shellTip() });
     process.stdout.write(r.text + '\n'); // page output, like agent-browser itself (not JSON)
     process.exit(r.isError ? 1 : 0);
     break;
@@ -459,12 +461,15 @@ switch (cmd) {
       add('access level', true, a.level === 'ask' ? 'ask (every confirmation applies)' + (d.note ? ' - ' + d.note : '')
         : `NOTE: ${a.level}: confirmation dialogs are skipped on ${a.level === 'full' ? 'every site' : a.sites.join(', ')}${a.includeCredentials ? ', including stored-login approvals' : ''}; ${a.expiresAt ? 'expires in ' + d.expires_in : 'does not expire'}. Undo: hallpass access ask`); }
     { const a = getApprovals(); const d = describeApprovals(a);
-      add('approvals', true, a.via === 'client' ? `NOTE: Claude Code asks for your approval instead of the desktop dialog; ${a.expiresAt ? 'until ' + a.expiresAt : 'does not expire'}. Undo: hallpass approvals native` : 'desktop dialog' + (d.note ? ' - ' + d.note : '')); }
-    // instruction files installed by an older release do not know about several accounts: agents would not ask which one
+      add('approvals', true, a.via === 'client' ? `NOTE: Claude Code asks for your approval instead of the desktop dialog; ${a.expiresAt ? 'until ' + a.expiresAt : 'does not expire'}. Undo: hallpass approvals native` : 'desktop dialog' + (d.note ? ' - ' + d.note : '') + '. With Claude Code you can approve there or on your phone instead: hallpass approvals client');
+      const gap = a.via === 'client' ? claudeMcpProblem() : null;
+      if (gap) add('approvals in Claude Code', false, gap); }
+    // instruction files installed by an older release do not know about several accounts (agents would not ask which one) or about
+    // approving in Claude Code (agents would use the shell, which cannot ask there)
     { const h = process.env.HALLPASS_TARGET_HOME || os.homedir();
       const files = [['claude', '.claude/skills/hallpass/SKILL.md'], ['codex', '.codex/AGENTS.md'], ['gemini', '.gemini/GEMINI.md'], ['antigravity', '.gemini/config/skills/hallpass/SKILL.md']];
-      const stale = files.filter(([, rel]) => { try { const t = fs.readFileSync(path.join(h, rel), 'utf8'); return /hallpass/i.test(t) && !t.includes('ambiguous_account'); } catch { return false; } }).map(([t]) => t);
-      add('agent instructions', true, stale.length ? 'NOTE: out of date for several accounts (' + stale.join(', ') + '). Run: ' + stale.map((t) => 'hallpass install --for ' + t).join(' ; ') + '  (plugin installs update on their own)' : 'up to date (or not installed at user level)'); }
+      const stale = files.filter(([, rel]) => { try { const t = fs.readFileSync(path.join(h, rel), 'utf8'); return /hallpass/i.test(t) && !(t.includes('ambiguous_account') && t.includes('hallpass__browser')); } catch { return false; } }).map(([t]) => t);
+      add('agent instructions', true, stale.length ? 'NOTE: out of date (' + stale.join(', ') + '). Run: ' + stale.map((t) => 'hallpass install --for ' + t).join(' ; ') + '  (plugin installs update on their own)' : 'up to date (or not installed at user level)'); }
     out({ status: checks.every((c) => c.ok) ? 'ok' : 'problems', checks }, checks.every((c) => c.ok) ? 0 : 1);
     break;
   }
@@ -492,7 +497,10 @@ switch (cmd) {
   case 'install': {
     const { values: v } = opts({ for: { type: 'string' } }, false);
     if (!v.for) usage('usage: hallpass install --for <' + [...Object.keys(TARGETS), 'all'].join('|') + '>');
-    out({ status: 'installed', results: safe(() => install(v.for)), next: 'Also run: hallpass mcp-config --for <tool>  to connect the MCP server (optional, recommended for IDE agents).' });
+    const results = safe(() => install(v.for));
+    out({ status: 'installed', results, next: v.for === 'claude'
+      ? `Connect the MCP server for all your projects: ${mcpConfig('claude').command}   To approve risky actions in Claude Code or on your phone instead of a desktop dialog, then run in your own terminal: hallpass approvals client   Restart open Claude Code sessions; hallpass doctor checks the result.`
+      : 'Also run: hallpass mcp-config --for <tool>  to connect the MCP server (optional, recommended for IDE agents).' });
     break;
   }
   case 'mcp-config': {

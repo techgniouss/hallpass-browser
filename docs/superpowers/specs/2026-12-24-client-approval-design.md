@@ -16,7 +16,8 @@ or answer it, so the action times out. They should be able to approve it where t
 
 ## Non-goals
 
-- Stored-login approvals (`--require-approval`), `hallpass do` in a shell, and the "Allow for 1 hour" choice: all stay native.
+- Stored-login approvals (`--require-approval`), `hallpass do` in a shell, and the "Allow for 1 hour" choice: all stay native. (Changed
+  2026-12-25: with the setting on, `hallpass do` run by Claude Code opens no dialog; it sends the agent to the MCP tool.)
 - Codex and other clients: no documented way to force a person to answer there, so they keep the native dialog until tested.
 - A push service of our own (Telegram, ntfy).
 
@@ -64,6 +65,11 @@ its id/name/test id, or the file input and the files' real paths, sizes and time
 **Cancelled when.** 20 minutes pass; the server restarts; or this server runs any other `browser` command in that session, or a login is opened,
 resumed, named or closed. The last rule matters because a new snapshot can make `@e3` mean a different "Delete" button.
 A command from another process (`hallpass do`, a second client) cannot cancel it; the second check is the protection there.
+
+**Changed 2026-12-31.** With the setting on, a control or file input hallpass cannot read is sent back to the agent
+instead of opening a desktop dialog; an upload selector matching several inputs is asked in the client, saying the first gets the files. Upload prompts name every file (up to 1500 characters). "Allow for 1 hour" is offered through a
+second tool, `hallpass_approve_hour`, whose `covers` argument states the scope; publish, submit, send, delete, remove, revoke, deactivate
+and payment clicks are never covered. Changing the setting ends any such hour. This replaces "stays native" for the 1-hour choice under Non-goals.
 
 **Order.** Waivers the person already gave (`hallpass access`, a live 1-hour grant) are honoured first, so nothing new is asked.
 

@@ -129,7 +129,7 @@ test('gate: when the person approves, the action runs; when they deny, it does n
     const denied = runBrowser({ session: s, command: ['click', '#del'] }, { approver: () => 'deny' });
     assert.equal(denied.isError, true);
     assert.ok(!/DELETED/.test(await title(c, s)));
-    const allowed = runBrowser({ session: s, command: ['click', '#del'] }, { approver: ({ message }) => { assert.match(message, /Delete account/i); assert.match(message, /127\.0\.0\.1/); return 'once'; } });
+    const allowed = runBrowser({ session: s, command: ['click', '#del'] }, { tip: 'Tip: approve elsewhere', approver: ({ message }) => { assert.match(message, /Delete account/i); assert.match(message, /127\.0\.0\.1/); assert.match(message, /Tip: approve elsewhere$/); return 'once'; } });
     assert.equal(allowed.isError, false, allowed.text);
     assert.match(await title(c, s), /DELETED/);
     await c.call('hallpass_logout', { name: opened.name });

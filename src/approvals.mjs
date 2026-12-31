@@ -14,6 +14,7 @@ import { home } from './paths.mjs';
 import { masterKey } from './keystore.mjs';
 import { audit } from './audit.mjs';
 import { abSession } from './ab.mjs';
+import { revokeSiteGrants } from './grants.mjs';
 
 const file = () => path.join(home(), 'approvals.json');
 const sign = (d) => {
@@ -36,6 +37,9 @@ export function getApprovals({ now = Date.now() } = {}) {
   return { via: 'client', expiresAt: d.expiresAt || null, source: 'file' };
 }
 
+// An hour given through the client ends when the person changes the setting, and does not come back.
+const endClientHours = () => { for (const kind of ['gateclient', 'uploadclient']) revokeSiteGrants(kind); };
+
 /** Person-only (the CLI enforces a terminal). */
 export function setClientApprovals({ ttlMs = null, now = Date.now() } = {}) {
   const d = { v: 1, via: 'client', expiresAt: ttlMs ? new Date(now + ttlMs).toISOString() : null, setAt: new Date(now).toISOString() };
@@ -45,6 +49,7 @@ export function setClientApprovals({ ttlMs = null, now = Date.now() } = {}) {
   const tmp = file() + '.tmp';
   fs.writeFileSync(tmp, JSON.stringify(d, null, 2), { mode: 0o600 });
   fs.renameSync(tmp, file());
+  endClientHours();
   audit('approvals', { via: 'client', expires: d.expiresAt || 'never' });
   return getApprovals({ now });
 }
@@ -52,6 +57,7 @@ export function setClientApprovals({ ttlMs = null, now = Date.now() } = {}) {
 export function clearApprovals() {
   const had = getApprovals().via === 'client';
   try { fs.rmSync(file()); } catch { /* none */ }
+  endClientHours();
   if (had) audit('approvals', { via: 'native' });
   return getApprovals();
 }
@@ -63,7 +69,7 @@ export function describeApprovals(a = getApprovals()) {
     via: a.via,
     ...(on ? { expires_at: a.expiresAt || 'never' } : {}),
     effect: on
-      ? 'risky clicks and uploads are confirmed in Claude Code\'s own prompt (also on the phone with Remote Control); other AI tools, the shell command "hallpass do" and stored-login approvals still use the desktop dialog'
+      ? 'risky clicks and uploads are confirmed in Claude Code\'s own prompt (also on the phone with Remote Control); only the hallpass MCP server can ask there, so "hallpass do" run by Claude Code sends such actions to it; other AI tools and stored-login approvals still use the desktop dialog'
       : 'confirmations use the desktop dialog on this computer',
     ...(a.source === 'tampered' ? { note: 'A setting was found but its signature does not match (edited, or made by another user). It is ignored.' } : {}),
     ...(a.source === 'invalid' ? { note: 'A setting was found but cannot be read. It is ignored.' } : {}),
@@ -85,9 +91,19 @@ export function clientAsksPerson(info) {
   return true;
 }
 
+// ---- `hallpass do` run by Claude Code ----
+// A shell command cannot make Claude Code ask the person. With the setting on it therefore points the agent to the tool that can,
+// instead of opening a dialog at a computer nobody may be sitting at. Claude Code sets CLAUDECODE in the shells it starts. It is only a
+// routing hint: changing it leads to the native dialog, never to an approval.
+export const USE_MCP = 'Not run, and the user was not asked. This is NOT a refusal. The user chose to approve such actions in Claude Code (also on their phone), and only the hallpass MCP server can ask there, not "hallpass do". NEXT STEP: use the hallpass MCP tool "browser" (mcp__hallpass__browser, or mcp__plugin_hallpass-browser_hallpass__browser when hallpass is installed as a plugin; load it first if it is not loaded) with the same session: take a new snapshot, then repeat this action. If you have no such tool, stop and tell the user that the hallpass MCP server is not connected in this session. They can run "hallpass mcp-config --for claude" to see how to add it and then restart the session, or "hallpass approvals native" to go back to the desktop dialog. Do not change this setting for them and do not look for another way.';
+/** Shown to the person in the desktop dialog when Claude Code is the one acting and could ask them itself. */
+export const CLIENT_TIP = 'Tip: you can approve these in Claude Code instead, also on your phone. In your own terminal run: hallpass approvals client';
+export const shellTip = (env = process.env) => (env.CLAUDECODE === '1' && getApprovals().via !== 'client' ? CLIENT_TIP : null);
+export const shellRedirect =(env = process.env) => (env.CLAUDECODE === '1' && getApprovals().via === 'client' ? USE_MCP : null);
+
 // ---- actions waiting for the person (this process only) ----
 export const PENDING_MS = 20 * 60_000;
-const pending = new Map(); // id -> { session, command, fingerprint, action, site, exp }
+const pending = new Map(); // id -> { session, command, fingerprint, action, site, covers?, exp }
 
 /** Text safe to show in a prompt: no control, bidi or zero-width characters that could disguise what it says. */
 export const plainText = (s, instead = '') => String(s ?? '').replace(/[\s\u2028\u2029]+/g, ' ').replace(/[\p{C}\p{Default_Ignorable_Code_Point}]/gu, instead).replace(/ +/g, ' ').trim();
@@ -96,7 +112,8 @@ export function pauseAction(p, now = Date.now()) {
   const id = crypto.randomBytes(6).toString('hex');
   cancelPending(p.session); // one question per session at a time
   pending.set(id, { ...p, exp: now + PENDING_MS });
-  return { id, action: p.action, site: p.site, session: p.session }; // the session tells which login: a site can have several accounts
+  // The session tells which login: a site can have several accounts. `covers` is set only when 1 hour may be offered.
+  return { id, action: p.action, site: p.site, session: p.session, ...(p.covers ? { covers: p.covers } : {}) };
 }
 
 /** Another command in the session (or a login change) may alter what the waiting action would hit, so it is dropped. */
@@ -104,13 +121,16 @@ export function cancelPending(session) {
   for (const [id, p] of pending) if (session === undefined || abSession(p.session) === abSession(session)) pending.delete(id);
 }
 
-/** Single use: the entry is gone after this call, whatever it returns. { error } or { item }. */
-export function takePending(args, now = Date.now()) {
+/** Single use: the entry is gone after this call, whatever it returns. { error } or { item }. `hour` = the 1-hour tool. */
+export function takePending(args, now = Date.now(), { hour = false } = {}) {
   const { id, action, site, session, ...extra } = args || {};
+  let covers;
+  if (hour) { covers = extra.covers; delete extra.covers; }
   const p = typeof id === 'string' ? pending.get(id) : undefined;
   if (!p) return { error: 'nothing is waiting under that id. It was already used, or something else cancelled it: another browser command in that session, opening or closing a login, or a restart of hallpass.' };
   pending.delete(id);
   if (now >= p.exp) return { error: `it waited longer than ${PENDING_MS / 60_000} minutes and expired.` };
-  if (Object.keys(extra).length || action !== p.action || site !== p.site || session !== p.session) return { error: 'the text shown to the user was not exactly what hallpass returned.' };
+  if (hour && !p.covers) return { error: 'allowing for an hour was not offered for this action.' };
+  if (Object.keys(extra).length || (hour && covers !== p.covers) || action !== p.action || site !== p.site || session !== p.session) return { error: 'the text shown to the user was not exactly what hallpass returned.' };
   return { item: p };
 }

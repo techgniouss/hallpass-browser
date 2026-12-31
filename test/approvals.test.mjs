@@ -101,6 +101,24 @@ test('a pending action is single use, exact, and expires', () => {
   assert.ok(P.takePending(undefined).error);
 });
 
+test('the 1-hour answer needs the exact scope hallpass offered, and only where it offered one', () => {
+  const offered = { ...item, covers: 'for 1 hour, some clicks' };
+  let p = P.pauseAction(offered);
+  assert.equal(p.covers, offered.covers);
+  assert.ok(P.takePending(p, Date.now(), { hour: true }).item);
+  p = P.pauseAction(offered);
+  const { covers, ...once } = p;
+  assert.ok(P.takePending(once).item, 'allow once takes the four fields');
+  p = P.pauseAction(offered);
+  assert.ok(P.takePending(p).error, 'the plain tool refuses extra text');
+  for (const change of [{ covers: 'everything' }, { covers: undefined }]) {
+    p = P.pauseAction(offered);
+    assert.ok(P.takePending({ ...p, ...change }, Date.now(), { hour: true }).error, JSON.stringify(change));
+  }
+  p = P.pauseAction(item);
+  assert.ok(P.takePending({ ...p, covers }, Date.now(), { hour: true }).error, 'no hour was offered for this one');
+});
+
 test('another command or a newer request in the same session cancels a pending action; other sessions are untouched', () => {
   const a = P.pauseAction(item), b = P.pauseAction({ ...item, session: 'hp-b' });
   P.cancelPending('hp-a');
@@ -140,6 +158,46 @@ test('MCP: the approve tool is offered to Claude Code only, carries the flag, an
   const t = cc.list.find((x) => x.name === 'hallpass_approve');
   assert.equal(t._meta['anthropic/requiresUserInteraction'], true);
   assert.equal(t.annotations.destructiveHint, true);
-  assert.equal(other.list.some((x) => x.name === 'hallpass_approve'), false);
+  assert.equal(other.list.some((x) => x.name.startsWith('hallpass_approve')), false);
+  const hour = cc.list.find((x) => x.name === 'hallpass_approve_hour');
+  assert.equal(hour._meta['anthropic/requiresUserInteraction'], true);
+  assert.match(hour.annotations.title, /1 hour/);
+  assert.ok(hour.inputSchema.required.includes('covers'));
   for (const r of [cc, other]) { assert.equal(r.call.isError, true); assert.match(r.call.content[0].text, /not turned on/); }
+});
+
+test('doctor and install tell a new user what is missing before Claude Code can ask', skipKs, async () => {
+  const { claudeMcpProblem } = await import('../src/install.mjs');
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'hp-claude-home-'));
+  const put = (rel, o) => { fs.mkdirSync(path.dirname(path.join(home, rel)), { recursive: true }); fs.writeFileSync(path.join(home, rel), JSON.stringify(o)); };
+  const run = (...args) => JSON.parse(spawnSync(process.execPath, [BIN, ...args], { encoding: 'utf8', env: { ...env, HALLPASS_TARGET_HOME: home } }).stdout);
+  const inDoctor = () => run('doctor').checks.find((c) => c.name === 'approvals in Claude Code');
+
+  assert.match(run('install', '--for', 'claude').next, /claude mcp add --scope user hallpass .*hallpass approvals client/);
+  assert.equal(inDoctor(), undefined, 'nothing to say while the desktop dialog is used');
+  P.setClientApprovals();
+  try {
+    assert.equal(inDoctor().ok, false);
+    assert.match(inDoctor().detail, /claude mcp add --scope user hallpass/);
+    put('.claude.json', { mcpServers: { hallpass: { command: 'node' } } });
+    assert.equal(inDoctor(), undefined, 'connected');
+    for (const rule of ['mcp__hallpass', 'mcp__hallpass__*', 'mcp__hallpass__browser', 'mcp__plugin_hallpass-browser_hallpass__hallpass_open']) {
+      put('.claude/settings.json', { permissions: { deny: [rule] } });
+      assert.match(claudeMcpProblem({ home }), /deny rules/, rule);
+    }
+    put('.claude.json', {});
+    put('.claude/settings.json', { enabledPlugins: { 'hallpass-browser@hallpass-browser': true }, permissions: { deny: ['mcp__hallpass__hallpass_list'] } });
+    assert.equal(claudeMcpProblem({ home }), null, 'the plugin brings the server');
+    put('.claude/settings.json', { enabledPlugins: { 'hallpass-browser@hallpass-browser': false } });
+    assert.match(claudeMcpProblem({ home }), /not set up/, 'plugin switched off');
+  } finally { P.clearApprovals(); }
+});
+
+test('the desktop dialog tells Claude Code users about approving there, only while it is off', skipKs, () => {
+  P.clearApprovals();
+  assert.match(P.shellTip({ CLAUDECODE: '1' }), /hallpass approvals client/);
+  assert.equal(P.shellTip({}), null, 'other tools cannot use it');
+  assert.equal(P.shellRedirect({ CLAUDECODE: '1' }), null);
+  P.setClientApprovals();
+  try { assert.equal(P.shellTip({ CLAUDECODE: '1' }), null); assert.equal(P.shellRedirect({ CLAUDECODE: '1' }), P.USE_MCP); } finally { P.clearApprovals(); }
 });

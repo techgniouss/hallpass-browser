@@ -21,11 +21,11 @@ import { status as updateStatus, refreshIfStale } from './update.mjs';
 import { parseOrigin } from './origin.mjs';
 import { fetchPage } from './fetch.mjs';
 import { resetOutcome, lastOutcome } from './ui.mjs';
-import { ASK_PERSON_META, clientAsksPerson, getApprovals, describeApprovals, pauseAction, takePending, cancelPending } from './approvals.mjs';
+import { ASK_PERSON_META, CLIENT_TIP,clientAsksPerson, getApprovals, describeApprovals, pauseAction, takePending, cancelPending, plainText } from './approvals.mjs';
 export { guardBrowser };
 import { profilesDir } from './paths.mjs';
 
-const VERSION = '1.10.0';
+const VERSION = '1.11.0';
 
 export const INSTRUCTIONS = `hallpass opens websites in a browser you can drive, and handles login safely.
 
@@ -51,8 +51,8 @@ WORKFLOW
 - Detection is heuristic. If needs_human came back but a screenshot shows the user is plainly logged in on the right page, say so and carry on; if logged_in came back on a login or marketing page, call hallpass_open again with mode "headed".
 - Refs from a snapshot (@e1...) go stale after page changes: snapshot again.
 - To put a file into a page (an .aab, store screenshots, a CSV) use the browser tool's "upload" command on the file input (CSS selector such as input[type=file], hidden inputs are still targetable). Never click an "Upload" button expecting a file picker. The user approves each upload.
-- Risky clicks (delete, publish, pay, submit, ...) are confirmed by the USER in a native dialog. If one is blocked, do not retry or work around it: tell the user what you wanted to do.
-- A "browser" result starting with PAUSED: the action has NOT run. Your very next call must be hallpass_approve with exactly the arguments given (load the tool first if needed): that call is what asks the user, in your client. Do not ask in chat instead and run no other browser command first. If the user declines, stop and ask them.
+- Risky clicks (delete, publish, pay, submit, ...) are confirmed by the USER in a native dialog, or in your client's prompt after a PAUSED result. If one is blocked, do not retry or work around it: tell the user what you wanted to do.
+- A "browser" result starting with PAUSED: the action has NOT run. Your very next call must be hallpass_approve with exactly the arguments given (load the tool first if needed): that call is what asks the user, in your client. If the result also offers hallpass_approve_hour, use that one only when the user asked to allow for an hour. Do not ask in chat instead and run no other browser command first. If the user declines, stop and ask them.
 - If a result contains "update_available" (or hallpass_version says so), tell the user once that a newer hallpass exists and ask whether they want to update. Only they can update it, in their own terminal (hallpass update); do not run it yourself, and do not mention it again unless asked.
 - The user may have lowered the number of dialogs (hallpass_access shows how: ask, trusted for named sites, or full; results carry "access" when it is not ask). That removes pop-ups only. It does not make anything the user did not ask for acceptable: stay within the task, and rules 1 to 5 are unchanged. You cannot change the level. If the user keeps being interrupted by dialogs on a site they use a lot, you may tell them the command to run in their own terminal (never run it yourself): hallpass access trusted <site> --for 30d (undo: hallpass access ask).
 - An approval that "timed out" (or could not be shown) is NOT a refusal: ask the user to look for the dialog and retry once. Only an explicit Deny means stop. A subagent you delegate to cannot see the user's chat: copy any approval the user gave into its prompt, scoped to that step.`;
@@ -132,7 +132,7 @@ const TOOLS = [
   },
   {
     name: 'browser',
-    description: 'Run one browser command in a hallpass session (the "session" returned by hallpass_open). command is an argv array, e.g. ["snapshot","-i"], ["click","@e3"], ["fill","@e2","text"], ["open","https://..."], ["get","text","@e1"], ["wait","--text","Saved"], ["press","Enter"], ["scroll","down","500"], ["tab","list"]. Allowed: open click activate dblclick fill type press keyboard hover focus check uncheck select scroll scrollintoview wait snapshot get is find tab back forward reload dialog drag highlight upload screenshot. ACTIVATE: ["activate","@e3"] (or ["activate","@e3","Space"]) focuses a control and presses Enter/Space like a keyboard user; use it when a click reports success but nothing happens (sticky Save bars, dialog buttons). It is gated exactly like click. FILE UPLOAD: ["upload","input[type=file]","/abs/path/app.aab","/abs/path/shot1.png"] sets files on a file input directly, even a hidden one that snapshot does not list (do not click the visible Upload button: that opens an OS file picker you cannot drive). Only app bundles, images, video, documents, archives and plain text outside hidden/config folders are accepted, and the USER approves each upload in a dialog. SCREENSHOT TO FILE: ["screenshot","--full","name.png"] saves into a private hallpass folder and tells you the path. Not available here: eval, cookies/storage/state, download, network, file:// URLs. Clicks that look irreversible (delete, publish, pay, submit, start rollout, send for review, ...) pop a dialog the USER must approve; if blocked, do not retry: tell the user.',
+    description: 'Run one browser command in a hallpass session (the "session" returned by hallpass_open). command is an argv array, e.g. ["snapshot","-i"], ["click","@e3"], ["fill","@e2","text"], ["open","https://..."], ["get","text","@e1"], ["wait","--text","Saved"], ["press","Enter"], ["scroll","down","500"], ["tab","list"]. Allowed: open click activate dblclick fill type press keyboard hover focus check uncheck select scroll scrollintoview wait snapshot get is find tab back forward reload dialog drag highlight upload screenshot. ACTIVATE: ["activate","@e3"] (or ["activate","@e3","Space"]) focuses a control and presses Enter/Space like a keyboard user; use it when a click reports success but nothing happens (sticky Save bars, dialog buttons). It is gated exactly like click. FILE UPLOAD: ["upload","input[type=file]","/abs/path/app.aab","/abs/path/shot1.png"] sets files on a file input directly, even a hidden one that snapshot does not list (do not click the visible Upload button: that opens an OS file picker you cannot drive). Only app bundles, images, video, documents, archives and plain text outside hidden/config folders are accepted, and the USER approves each upload (a dialog, or a prompt in your client after a PAUSED result). SCREENSHOT TO FILE: ["screenshot","--full","name.png"] saves into a private hallpass folder and tells you the path. Not available here: eval, cookies/storage/state, download, network, file:// URLs. Clicks that look irreversible (delete, publish, pay, submit, start rollout, send for review, ...) need approval from the USER (a dialog, or a PAUSED result followed by hallpass_approve); if blocked, do not retry: tell the user.',
     inputSchema: {
       type: 'object', required: ['session', 'command'], additionalProperties: false,
       properties: { session: { type: 'string', description: 'session name from hallpass_open, starts with hp-' }, command: { type: 'array', items: { type: 'string' }, description: 'agent-browser command and arguments' } },
@@ -145,7 +145,7 @@ const TOOLS = [
   },
 ];
 
-// Offered only to clients that must ask a person before running it (clientAsksPerson).
+// Offered only to clients that must ask a person before running them (clientAsksPerson).
 const APPROVE_TOOL = {
   name: 'hallpass_approve',
   description: 'Run ONE action that the "browser" tool answered with PAUSED. The user is asked to approve this call and sees its arguments, so pass id, action, site and session exactly as given; anything else is refused. Works once, within 20 minutes, and only if no other browser command ran in that session and the page still shows the same thing. Call it only right after a PAUSED result.',
@@ -155,6 +155,19 @@ const APPROVE_TOOL = {
   },
   annotations: { title: 'Approve a browser action', readOnlyHint: false, destructiveHint: true, idempotentHint: false },
   _meta: ASK_PERSON_META,
+};
+
+// A separate tool, not an option of the first: the person sees from the name and "covers" that they are allowing more than one action.
+const APPROVE_HOUR_TOOL = {
+  ...APPROVE_TOOL,
+  name: 'hallpass_approve_hour',
+  description: 'Like hallpass_approve, and also allows lesser actions of the same kind for 1 hour, as "covers" says. Call it ONLY if the PAUSED result offered it AND the user asked in this conversation to allow for an hour; otherwise call hallpass_approve. Pass id, action, site, session and covers exactly as given. Publish, submit, send, delete, remove, revoke, deactivate and pay actions are never covered.',
+  inputSchema: {
+    ...APPROVE_TOOL.inputSchema,
+    required: [...APPROVE_TOOL.inputSchema.required, 'covers'],
+    properties: { ...APPROVE_TOOL.inputSchema.properties, covers: { type: 'string', description: 'what the hour includes, from the PAUSED result, unchanged' } },
+  },
+  annotations: { ...APPROVE_TOOL.annotations, title: 'Allow for 1 hour (this and similar browser actions)' },
 };
 
 const out = (o) => process.stdout.write(JSON.stringify(o) + '\n');
@@ -170,6 +183,7 @@ function browserFor(session) {
 // The answer comes from the client UI, is checked against the real candidates, and nothing else is accepted.
 let clientElicits = false;
 let clientAsks = false; // does this client always put hallpass_approve to a person?
+let client = { name: 'unknown', version: 'unknown' }; // what the client says it is, to explain why it can or cannot ask
 let elicitSeq = 0;
 const pendingClient = new Map(); // request id -> resolve(response)
 
@@ -218,7 +232,7 @@ export async function callTool(name, a = {}) {
       return text(r, r.status === 'failed');
     }
     case 'hallpass_fetch': { const r = await fetchPage(a.url, { format: a.format || 'markdown', maxBytes: a.max_bytes }); return text(r, r.status === 'failed'); }
-    case 'hallpass_access': return text({ ...describeAccess(), approvals: describeApprovals() });
+    case 'hallpass_access': return text({ ...describeAccess(), approvals: describeApprovals(), client: { ...client, can_ask_you: clientAsks } });
     case 'hallpass_version': { const u = updateStatus(); return text({ ...u, ...(u.update_available ? { next: `Tell the user ${u.latest} is available (they have ${u.current}) and ask whether they want to update. They run: hallpass update  (or ${u.install.command}). Do not run it yourself.` } : {}) }); }
     case 'hallpass_name_login': { const r = nameLogin(String(a.url || ''), a.label); return text(r, r.status === 'failed'); }
     case 'hallpass_accounts': {
@@ -239,15 +253,18 @@ export async function callTool(name, a = {}) {
     case 'hallpass_list': return text({ entries: vault.list() });
     case 'browser': {
       resetOutcome();
-      const r = runBrowser({ session: a.session, command: a.command }, { defer: clientApproves() ? pauseAction : null }); // guard + read-only + irreversible-action gate
+      const noClient = !clientAsks && getApprovals().via === 'client' ? 'client-cannot-ask' : null;
+      const r = runBrowser({ session: a.session, command: a.command }, { defer: clientApproves() ? pauseAction : null, tip: clientAsks && !clientApproves() ? CLIENT_TIP : null, noClient }); // guard + read-only + irreversible-action gate
       const unseen = r.isError && ['timeout', 'no_ui'].includes(lastOutcome()?.reason);
       return text(r.text + (unseen && clientAsks && !clientApproves() ? AWAY_HINT : ''), r.isError);
     }
-    case 'hallpass_approve': {
+    case 'hallpass_approve':
+    case 'hallpass_approve_hour': {
+      const hour = name === 'hallpass_approve_hour';
       if (!clientApproves()) { cancelPending(); return text('Not run: approving in the client is not turned on (or has expired). Request the action again with the browser tool; the user will get a desktop dialog.', true); }
-      const t = takePending(a);
+      const t = takePending(a, Date.now(), { hour });
       if (t.error) return text(`Not run: ${t.error} This is NOT a refusal by the user. Request the action again with the browser tool.`, true);
-      const r = runBrowser({ session: t.item.session, command: t.item.command }, { approved: t.item }); // every check runs again
+      const r = runBrowser({ session: t.item.session, command: t.item.command }, { approved: { ...t.item, hour } }); // every check runs again
       return text(r.text, r.isError);
     }
     case 'browser_screenshot': {
@@ -274,9 +291,10 @@ export async function handle(msg) {
       case 'initialize':
         clientElicits = !!params?.capabilities?.elicitation;
         clientAsks = clientAsksPerson(params?.clientInfo);
+        client = { name: plainText(params?.clientInfo?.name).slice(0, 60) || 'unknown', version: plainText(params?.clientInfo?.version).slice(0, 30) || 'unknown' };
         return reply({ protocolVersion: params?.protocolVersion || '2025-03-26', capabilities: { tools: {} }, serverInfo: { name: 'hallpass', version: VERSION }, instructions: INSTRUCTIONS });
       case 'ping': return reply({});
-      case 'tools/list': return reply({ tools: clientAsks ? [...TOOLS, APPROVE_TOOL] : TOOLS });
+      case 'tools/list': return reply({ tools: clientAsks ? [...TOOLS, APPROVE_TOOL, APPROVE_HOUR_TOOL] : TOOLS });
       case 'tools/call': return reply(await callTool(params?.name, params?.arguments));
       default:
         if (method?.startsWith('notifications/')) return; // initialized, cancelled, ...
