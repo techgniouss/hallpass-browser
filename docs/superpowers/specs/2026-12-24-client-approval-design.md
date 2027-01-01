@@ -69,7 +69,7 @@ A command from another process (`hallpass do`, a second client) cannot cancel it
 **Changed 2026-12-31.** With the setting on, a control or file input hallpass cannot read is sent back to the agent
 instead of opening a desktop dialog; an upload selector matching several inputs is asked in the client, saying the first gets the files. Upload prompts name every file (up to 1500 characters). "Allow for 1 hour" is offered through a
 second tool, `hallpass_approve_hour`, whose `covers` argument states the scope; publish, submit, send, delete, remove, revoke, deactivate
-and payment clicks are never covered. Changing the setting ends any such hour. This replaces "stays native" for the 1-hour choice under Non-goals.
+and payment clicks are never covered. Since 1.11.1 the agent asks "just once, or for 1 hour?" in chat the first time something qualifies; that answer approves nothing by itself. Changing the setting ends any such hour. This replaces "stays native" for the 1-hour choice under Non-goals.
 
 **Order.** Waivers the person already gave (`hallpass access`, a live 1-hour grant) are honoured first, so nothing new is asked.
 
