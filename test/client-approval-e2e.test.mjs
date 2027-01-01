@@ -260,6 +260,7 @@ test('"allow for 1 hour" from Claude Code covers lesser clicks only, and only wh
     const once = paused(first), hour = hourArgs(first);
     assert.deepEqual(Object.keys(once).sort(), ['action', 'id', 'session', 'site']);
     assert.match(hour.covers, /1 hour/);
+    assert.match(first.text, /just once, or for 1 hour\?/, 'the user is offered the choice before the prompt');
     assert.equal((await c.approveHour({ ...hour, covers: 'everything, forever' })).isError, true, 'the scope shown must be exact');
 
     const r = await c.approveHour(hourArgs(await c.do('click', '#inv')));

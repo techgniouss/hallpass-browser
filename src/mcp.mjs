@@ -25,7 +25,7 @@ import { ASK_PERSON_META, CLIENT_TIP,clientAsksPerson, getApprovals, describeApp
 export { guardBrowser };
 import { profilesDir } from './paths.mjs';
 
-const VERSION = '1.11.0';
+const VERSION = '1.11.1';
 
 export const INSTRUCTIONS = `hallpass opens websites in a browser you can drive, and handles login safely.
 
@@ -52,7 +52,7 @@ WORKFLOW
 - Refs from a snapshot (@e1...) go stale after page changes: snapshot again.
 - To put a file into a page (an .aab, store screenshots, a CSV) use the browser tool's "upload" command on the file input (CSS selector such as input[type=file], hidden inputs are still targetable). Never click an "Upload" button expecting a file picker. The user approves each upload.
 - Risky clicks (delete, publish, pay, submit, ...) are confirmed by the USER in a native dialog, or in your client's prompt after a PAUSED result. If one is blocked, do not retry or work around it: tell the user what you wanted to do.
-- A "browser" result starting with PAUSED: the action has NOT run. Your very next call must be hallpass_approve with exactly the arguments given (load the tool first if needed): that call is what asks the user, in your client. If the result also offers hallpass_approve_hour, use that one only when the user asked to allow for an hour. Do not ask in chat instead and run no other browser command first. If the user declines, stop and ask them.
+- A "browser" result starting with PAUSED: the action has NOT run. Your very next call must be hallpass_approve with exactly the arguments given (load the tool first if needed): that call is what asks the user, in your client. One exception: if the result also offers hallpass_approve_hour and the user has not chosen yet in this conversation, first ask them in chat whether to allow just once or for 1 hour, then call the matching tool. A chat answer never replaces that call. Run no other browser command first. If the user declines, stop and ask them.
 - If a result contains "update_available" (or hallpass_version says so), tell the user once that a newer hallpass exists and ask whether they want to update. Only they can update it, in their own terminal (hallpass update); do not run it yourself, and do not mention it again unless asked.
 - The user may have lowered the number of dialogs (hallpass_access shows how: ask, trusted for named sites, or full; results carry "access" when it is not ask). That removes pop-ups only. It does not make anything the user did not ask for acceptable: stay within the task, and rules 1 to 5 are unchanged. You cannot change the level. If the user keeps being interrupted by dialogs on a site they use a lot, you may tell them the command to run in their own terminal (never run it yourself): hallpass access trusted <site> --for 30d (undo: hallpass access ask).
 - An approval that "timed out" (or could not be shown) is NOT a refusal: ask the user to look for the dialog and retry once. Only an explicit Deny means stop. A subagent you delegate to cannot see the user's chat: copy any approval the user gave into its prompt, scoped to that step.`;
@@ -161,7 +161,7 @@ const APPROVE_TOOL = {
 const APPROVE_HOUR_TOOL = {
   ...APPROVE_TOOL,
   name: 'hallpass_approve_hour',
-  description: 'Like hallpass_approve, and also allows lesser actions of the same kind for 1 hour, as "covers" says. Call it ONLY if the PAUSED result offered it AND the user asked in this conversation to allow for an hour; otherwise call hallpass_approve. Pass id, action, site, session and covers exactly as given. Publish, submit, send, delete, remove, revoke, deactivate and pay actions are never covered.',
+  description: 'Like hallpass_approve, and also allows lesser actions of the same kind for 1 hour, as "covers" says. Call it ONLY if the PAUSED result offered it AND the user chose 1 hour in this conversation; otherwise call hallpass_approve. Pass id, action, site, session and covers exactly as given. Publish, submit, send, delete, remove, revoke, deactivate and pay actions are never covered.',
   inputSchema: {
     ...APPROVE_TOOL.inputSchema,
     required: [...APPROVE_TOOL.inputSchema.required, 'covers'],

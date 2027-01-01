@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.11.1 (the 1-hour choice is offered)
+
+Changed
+- When a paused click or upload can be allowed for 1 hour, Claude now asks "just once, or for 1 hour?" in chat before the approval prompt. Before, the hour was used only if you asked for it yourself, so most people never saw it.
+
 ## 1.11.0 (fewer desktop dialogs, allow for 1 hour from Claude Code)
 
 Added

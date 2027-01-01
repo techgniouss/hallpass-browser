@@ -154,8 +154,10 @@ const pageUrl = (b) => (b.run(['get', 'url'], { json: false, timeout: 15_000 }).
 const CHANGED = 'Not run: the page, the control or the files are no longer what the user approved, so the approval was dropped. This is NOT a refusal. Take a new snapshot, check that the action is still right, and request it again; the user will be asked again. If the same thing happens a second time, stop and tell the user: this page keeps changing.';
 const pausedText = (p) => {
   const { covers, ...once } = p;
-  const hour = covers ? `\nThe user can also allow this for 1 hour. ONLY if they asked for that in this conversation, call hallpass_approve_hour instead, with exactly:\n${JSON.stringify(p)}\n("covers" says what the hour includes. If you have not told them about this choice yet, you may mention it once.)` : '';
-  return `PAUSED, not done yet. NEXT STEP: call the tool hallpass_approve with exactly these arguments (load it first if it is not loaded). That call is what asks the user; the action runs if they allow it.\n${JSON.stringify(once)}${hour}\nDo not run another browser command in this session first: it cancels this request. If the user declines, do not retry: ask them what you should do instead.`;
+  const call = `call the tool hallpass_approve with exactly these arguments (load it first if it is not loaded). That call is what asks the user; the action runs if they allow it.\n${JSON.stringify(once)}`;
+  // The client's own prompt has only Allow and Deny, so the choice of an hour has to be offered in chat first.
+  const step = !covers ? `NEXT STEP: ${call}` : `This can also be allowed for 1 hour ("covers" below says what that includes). Unless the user already chose in this conversation, FIRST ask them in chat: "Allow just once, or for 1 hour?", saying what the hour includes, and wait for the answer. This question approves nothing; the prompt that follows does.\nIf once: ${call}\nIf for 1 hour: call hallpass_approve_hour instead, with exactly:\n${JSON.stringify(p)}`;
+  return `PAUSED, not done yet. ${step}\nDo not run another browser command in this session first: it cancels this request. If the user declines, do not retry: ask them what you should do instead.`;
 };
 const MAX_ACTION_TEXT = 300, MAX_UPLOAD_TEXT = 1500, MAX_SITE_TEXT = 200; // an upload names every file, so it needs more room
 // A grant given through Claude Code rests on the app's word, so it counts only while approving there is still switched on.
