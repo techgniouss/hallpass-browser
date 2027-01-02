@@ -15,7 +15,7 @@ import { isTTY, ask, askHidden, readAllStdin } from '../src/prompt.mjs';
 import { login, openSite, resume, status, logout, clearState, nameLogin } from '../src/login.mjs';
 import { findBinary, TESTED_AGENT_BROWSER, MIN_AGENT_BROWSER, vanishedHumanPin } from '../src/ab.mjs';
 import { home } from '../src/paths.mjs';
-import { install, mcpConfig, claudeMcpProblem, TARGETS, MCP_TARGETS } from '../src/install.mjs';
+import { install, mcpConfig, claudeMcpProblem, claudeDenyRules, describeDenyRules, TARGETS, MCP_TARGETS } from '../src/install.mjs';
 import { parseExpiry, resetUses, revokeGrant } from '../src/policy.mjs';
 import { audit, readLog, verifyLog } from '../src/audit.mjs';
 import { startCredentialRequest, describeRequest } from '../src/request.mjs';
@@ -464,6 +464,7 @@ switch (cmd) {
       add('approvals', true, a.via === 'client' ? `NOTE: Claude Code asks for your approval instead of the desktop dialog; ${a.expiresAt ? 'until ' + a.expiresAt : 'does not expire'}. Undo: hallpass approvals native` : 'desktop dialog' + (d.note ? ' - ' + d.note : '') + '. With Claude Code you can approve there or on your phone instead: hallpass approvals client');
       const gap = a.via === 'client' ? claudeMcpProblem() : null;
       if (gap) add('approvals in Claude Code', false, gap); }
+    { const denied = claudeDenyRules(); if (denied.length) add('hallpass tools in Claude Code', false, describeDenyRules(denied)); }
     // instruction files installed by an older release do not know about several accounts (agents would not ask which one) or about
     // approving in Claude Code (agents would use the shell, which cannot ask there)
     { const h = process.env.HALLPASS_TARGET_HOME || os.homedir();

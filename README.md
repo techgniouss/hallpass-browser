@@ -231,6 +231,8 @@ hallpass approvals client            # add --for 30d for a time limit; undo: hal
 hallpass doctor                      # says so if Claude Code cannot ask you yet
 ```
 
+If hallpass tools go missing in one project, run `hallpass doctor` from that project's folder: it reports `deny` rules in the project's or your user Claude Code settings that hide them (tool-pruning plugins write such rules).
+
 Then restart open Claude Code sessions, and turn on Remote Control if you want the prompt on your phone.
 
 A risky click or upload then pauses, and Claude Code shows its own permission prompt with the button and the site, for example `click: delete account` on `https://example.com/settings`, and which saved login's session it is. With [Remote Control](https://code.claude.com/docs/en/remote-control) on, the prompt is also on your phone. After you allow it, Hallpass checks that the page, the button and the files are still the same and runs the action once.

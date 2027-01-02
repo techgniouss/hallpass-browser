@@ -170,7 +170,7 @@ test('doctor and install tell a new user what is missing before Claude Code can 
   const { claudeMcpProblem } = await import('../src/install.mjs');
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'hp-claude-home-'));
   const put = (rel, o) => { fs.mkdirSync(path.dirname(path.join(home, rel)), { recursive: true }); fs.writeFileSync(path.join(home, rel), JSON.stringify(o)); };
-  const run = (...args) => JSON.parse(spawnSync(process.execPath, [BIN, ...args], { encoding: 'utf8', env: { ...env, HALLPASS_TARGET_HOME: home } }).stdout);
+  const run = (...args) => JSON.parse(spawnSync(process.execPath, [BIN, ...args], { encoding: 'utf8', cwd: home, env: { ...env, HALLPASS_TARGET_HOME: home } }).stdout);
   const inDoctor = () => run('doctor').checks.find((c) => c.name === 'approvals in Claude Code');
 
   assert.match(run('install', '--for', 'claude').next, /claude mcp add --scope user hallpass .*hallpass approvals client/);
@@ -183,13 +183,13 @@ test('doctor and install tell a new user what is missing before Claude Code can 
     assert.equal(inDoctor(), undefined, 'connected');
     for (const rule of ['mcp__hallpass', 'mcp__hallpass__*', 'mcp__hallpass__browser', 'mcp__plugin_hallpass-browser_hallpass__hallpass_open']) {
       put('.claude/settings.json', { permissions: { deny: [rule] } });
-      assert.match(claudeMcpProblem({ home }), /deny rules/, rule);
+      assert.match(claudeMcpProblem({ home, cwd: home }), /deny rules/, rule);
     }
     put('.claude.json', {});
     put('.claude/settings.json', { enabledPlugins: { 'hallpass-browser@hallpass-browser': true }, permissions: { deny: ['mcp__hallpass__hallpass_list'] } });
-    assert.equal(claudeMcpProblem({ home }), null, 'the plugin brings the server');
+    assert.equal(claudeMcpProblem({ home, cwd: home }), null, 'the plugin brings the server');
     put('.claude/settings.json', { enabledPlugins: { 'hallpass-browser@hallpass-browser': false } });
-    assert.match(claudeMcpProblem({ home }), /not set up/, 'plugin switched off');
+    assert.match(claudeMcpProblem({ home, cwd: home }), /not set up/, 'plugin switched off');
   } finally { P.clearApprovals(); }
 });
 
@@ -200,4 +200,36 @@ test('the desktop dialog tells Claude Code users about approving there, only whi
   assert.equal(P.shellRedirect({ CLAUDECODE: '1' }), null);
   P.setClientApprovals();
   try { assert.equal(P.shellTip({ CLAUDECODE: '1' }), null); assert.equal(P.shellRedirect({ CLAUDECODE: '1' }), P.USE_MCP); } finally { P.clearApprovals(); }
+});
+
+test('doctor reports hallpass tools denied in the project or user settings', { timeout: 120_000 }, async () => {
+  const { claudeMcpProblem } = await import('../src/install.mjs');
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'hp-deny-'));
+  const home = path.join(root, 'home'), project = path.join(root, 'project'), sub = path.join(project, 'src');
+  fs.mkdirSync(path.join(project, '.git'), { recursive: true });
+  fs.mkdirSync(sub, { recursive: true });
+  const put = (base, rel, o) => { fs.mkdirSync(path.dirname(path.join(base, rel)), { recursive: true }); fs.writeFileSync(path.join(base, rel), JSON.stringify(o)); };
+  const denied = (cwd) => JSON.parse(spawnSync(process.execPath, [BIN, 'doctor'], { encoding: 'utf8', cwd, env: { ...env, HALLPASS_TARGET_HOME: home } }).stdout)
+    .checks.find((c) => c.name === 'hallpass tools in Claude Code');
+  put(home, '.claude.json', { mcpServers: { hallpass: { command: 'node' } } });
+
+  put(project, '.claude/settings.local.json', { permissions: { deny: ['CronCreate', 'Bash(hallpass add:*)', 'mcp__hallpassx__browser'] } });
+  assert.equal(denied(project), undefined, 'other rules, including harden\'s, are not a problem');
+
+  put(project, '.claude/settings.local.json', { permissions: { deny: ['mcp__hallpass__hallpass_approve'] } });
+  const local = denied(project);
+  assert.equal(local.ok, false);
+  assert.match(local.detail, /settings\.local\.json.*mcp__hallpass__hallpass_approve/);
+  assert.match(local.detail, /toolprune restore/);
+  assert.equal(denied(sub).ok, false, 'found from a subfolder of the project');
+  assert.match(claudeMcpProblem({ home, cwd: project }), /deny rules.*settings\.local\.json/, 'approvals cannot be asked either');
+
+  put(project, '.claude/settings.local.json', {});
+  put(project, '.claude/settings.json', { permissions: { deny: ['mcp__hallpass__hallpass_list'] } });
+  assert.match(denied(project).detail, /settings\.json.*hallpass_list/);
+  assert.equal(claudeMcpProblem({ home, cwd: project }), null, 'approvals do not need hallpass_list');
+
+  put(project, '.claude/settings.json', {});
+  put(home, '.claude/settings.json', { permissions: { deny: ['mcp__plugin_hallpass-browser_hallpass__*'] } });
+  assert.match(denied(project).detail, /~\/\.claude\/settings\.json/);
 });

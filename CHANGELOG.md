@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.11.2 (doctor sees project deny rules)
+
+Fixed
+- `hallpass doctor` reports hallpass MCP tools denied in the current project's `.claude/settings.json` or `settings.local.json`, not only in your user settings, and names the file and the rules. A denied tool is never loaded, so it just looks missing; tool-pruning plugins write such rules. `hallpass approvals client` checks the project too.
+
 ## 1.11.1 (the 1-hour choice is offered)
 
 Changed
