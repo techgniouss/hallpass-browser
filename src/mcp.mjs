@@ -25,7 +25,7 @@ import { ASK_PERSON_META, CLIENT_TIP,clientAsksPerson, getApprovals, describeApp
 export { guardBrowser };
 import { profilesDir } from './paths.mjs';
 
-const VERSION = '1.11.1';
+const VERSION = '1.11.2';
 
 export const INSTRUCTIONS = `hallpass opens websites in a browser you can drive, and handles login safely.
 

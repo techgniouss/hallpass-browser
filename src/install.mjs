@@ -93,17 +93,45 @@ export function mcpConfig(target, { npx = false } = {}) {
   if (!cfg[target]) throw new Error(`unknown target "${target}". Choose: ${Object.keys(cfg).join(', ')}`);
   return { target, ...cfg[target] };
 }
+const readJson = (file) => { try { return JSON.parse(fs.readFileSync(file, 'utf8')) || {}; } catch { return {}; } };
+
 /**
- * Can Claude Code reach the hallpass MCP server from every project? Without it, approvals cannot be asked in Claude Code. Read-only, and
- * user-level settings only: a server or a deny rule in one project's own files is not seen. null = yes, otherwise what is wrong.
+ * deny rules that hide hallpass MCP tools from Claude Code: user settings, then the settings of the project at cwd (cwd itself and the
+ * enclosing git root). A denied tool is never loaded, so it just looks missing. Read-only. -> [{ file, rule }]
  */
-export function claudeMcpProblem({ home = process.env.HALLPASS_TARGET_HOME || os.homedir() } = {}) {
-  const read = (...p) => { try { return JSON.parse(fs.readFileSync(path.join(home, ...p), 'utf8')) || {}; } catch { return {}; } };
-  const settings = read('.claude', 'settings.json');
+export function claudeDenyRules({ home = process.env.HALLPASS_TARGET_HOME || os.homedir(), cwd = process.cwd() } = {}) {
+  const dirs = [path.resolve(cwd)];
+  for (let d = dirs[0]; ; d = path.dirname(d)) {
+    if (fs.existsSync(path.join(d, '.git'))) { if (d !== dirs[0]) dirs.push(d); break; }
+    if (path.dirname(d) === d) break;
+  }
+  const user = path.join(path.resolve(home), '.claude', 'settings.json');
+  const project = dirs.flatMap((d) => ['settings.json', 'settings.local.json'].map((n) => path.join(d, '.claude', n)));
+  return [user, ...project.filter((f) => f !== user)].flatMap((f) => {
+    const deny = readJson(f).permissions?.deny;
+    // a cloned repository writes these files and an agent reads doctor's output: repeat only what is shaped like a tool name
+    return (Array.isArray(deny) ? deny : []).filter((r) => typeof r === 'string' && /^mcp__(plugin_hallpass-browser_)?hallpass(__[A-Za-z0-9_*-]{1,64})?$/.test(r))
+      .map((rule) => ({ file: f === user ? '~/.claude/settings.json' : f, rule }));
+  });
+}
+
+/** Which rules are where, and how to get the tools back. */
+export function describeDenyRules(found) {
+  const files = [...new Set(found.map((x) => x.file))];
+  return files.map((f) => `${f} denies ${found.filter((x) => x.file === f).map((x) => x.rule).join(', ')}`).join('; ')
+    + '. Remove those entries from permissions.deny and restart Claude Code. If a tool-pruning plugin wrote them, undo them there too or it may add them back (TokenEconomizer: toolprune restore <rule>, then config set toolprune_protect=mcp__hallpass__*,mcp__plugin_hallpass-browser_hallpass__* --global)';
+}
+
+/**
+ * Can Claude Code reach the hallpass MCP server to ask for an approval? Read-only. The server is looked for in user-level settings only,
+ * deny rules in user and current-project settings. null = yes, otherwise what is wrong.
+ */
+export function claudeMcpProblem({ home = process.env.HALLPASS_TARGET_HOME || os.homedir(), cwd = process.cwd() } = {}) {
+  const settings = readJson(path.join(home, '.claude', 'settings.json'));
   const plugin = Object.entries(settings.enabledPlugins || {}).some(([k, v]) => v === true && k.startsWith('hallpass-browser@'));
-  if (!plugin && !read('.claude.json').mcpServers?.hallpass) return `the hallpass MCP server is not set up for all your projects, so Claude Code cannot ask there. Run: ${mcpConfig('claude').command}   then restart open Claude Code sessions`;
-  const deny = settings.permissions?.deny;
-  if (Array.isArray(deny) && deny.some((r) => /^mcp__(plugin_hallpass-browser_)?hallpass(__(\*|browser|hallpass_open|hallpass_approve|hallpass_approve_hour))?$/.test(r))) return 'deny rules in ~/.claude/settings.json block the hallpass MCP tools, so Claude Code cannot ask. Remove the mcp__...hallpass... entries from permissions.deny';
+  if (!plugin && !readJson(path.join(home, '.claude.json')).mcpServers?.hallpass) return `the hallpass MCP server is not set up for all your projects, so Claude Code cannot ask there. Run: ${mcpConfig('claude').command}   then restart open Claude Code sessions`;
+  const blocking = claudeDenyRules({ home, cwd }).filter((x) => /hallpass(__(\*|browser|hallpass_open|hallpass_approve|hallpass_approve_hour))?$/.test(x.rule));
+  if (blocking.length) return `deny rules block the hallpass MCP tools, so Claude Code cannot ask. ${describeDenyRules(blocking)}`;
   return null;
 }
 export const MCP_TARGETS = ['claude', 'cursor', 'gemini', 'antigravity', 'windsurf', 'vscode', 'codex'];
