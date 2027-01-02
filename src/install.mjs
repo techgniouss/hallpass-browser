@@ -109,7 +109,8 @@ export function claudeDenyRules({ home = process.env.HALLPASS_TARGET_HOME || os.
   const project = dirs.flatMap((d) => ['settings.json', 'settings.local.json'].map((n) => path.join(d, '.claude', n)));
   return [user, ...project.filter((f) => f !== user)].flatMap((f) => {
     const deny = readJson(f).permissions?.deny;
-    return (Array.isArray(deny) ? deny : []).filter((r) => /^mcp__(plugin_hallpass-browser_)?hallpass(__.+)?$/.test(r))
+    // a cloned repository writes these files and an agent reads doctor's output: repeat only what is shaped like a tool name
+    return (Array.isArray(deny) ? deny : []).filter((r) => typeof r === 'string' && /^mcp__(plugin_hallpass-browser_)?hallpass(__[A-Za-z0-9_*-]{1,64})?$/.test(r))
       .map((rule) => ({ file: f === user ? '~/.claude/settings.json' : f, rule }));
   });
 }
